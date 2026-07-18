@@ -278,9 +278,6 @@ export default function Field() {
       {/* Instanced pebbles */}
       <PebbleField />
 
-      {/* Crop sprouts */}
-      <CropSprouts />
-
       {/* Wind-swaying grass border */}
       <GrassTufts />
 

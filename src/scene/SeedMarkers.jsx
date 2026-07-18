@@ -13,16 +13,12 @@ const MAX_SEEDS = 250;
 const MAX_DUST  = 40;
 
 export default function SeedMarkers() {
-  const { seeds } = useRobotState();
+  const { seeds, selectedCrop } = useRobotState();
   const seedMeshRef = useRef();
   const dustMeshRef = useRef();
   const dummy = useMemo(() => new THREE.Object3D(), []);
 
-  // Seed geometry & material — realistic dried corn/legume shape
-  const { seedGeo, seedMat } = useMemo(() => {
-    const geo = new THREE.SphereGeometry(0.038, 12, 10);
-    geo.scale(0.7, 1.25, 0.85); // Oblong shape like a grain/kernel
-
+  const { maizeGeo, maizeMat, barleyGeo, barleyMat } = useMemo(() => {
     // Create a wrinkled organic bump map
     const size = 64;
     const canvas = document.createElement('canvas');
@@ -43,18 +39,76 @@ export default function SeedMarkers() {
     bumpTexture.wrapS = THREE.RepeatWrapping;
     bumpTexture.wrapT = THREE.RepeatWrapping;
 
-    // Organic dried seed material
-    const mat = new THREE.MeshPhysicalMaterial({
-      color: '#e0a94e', // Natural golden/tan grain color
-      roughness: 0.85,
+    // MAIZE GEO: wedge / irregular triangle
+    const mGeo = new THREE.BoxGeometry(0.035, 0.045, 0.02, 6, 6, 3);
+    const mPos = mGeo.attributes.position;
+    for (let i = 0; i < mPos.count; i++) {
+      let x = mPos.getX(i);
+      let y = mPos.getY(i);
+      let z = mPos.getZ(i);
+      // Pinch bottom (y < 0)
+      const taper = Math.max(0, Math.min(1, (y + 0.0225) / 0.045)); // 0 at bottom, 1 at top
+      x *= (0.3 + 0.7 * Math.pow(taper, 0.5)); // wide top, narrow bottom
+      z *= (0.5 + 0.5 * taper);
+      
+      // slightly curve surfaces
+      z += Math.sin(taper * Math.PI) * 0.005; 
+      
+      // natural imperfections
+      x += (Math.random() - 0.5) * 0.002;
+      y += (Math.random() - 0.5) * 0.002;
+      z += (Math.random() - 0.5) * 0.002;
+      
+      mPos.setXYZ(i, x, y, z);
+    }
+    mGeo.computeVertexNormals();
+
+    const mMat = new THREE.MeshPhysicalMaterial({
+      color: '#e8aa1c', // Golden yellow with orange tint
+      roughness: 0.35, // semi-gloss
       metalness: 0.0,
-      clearcoat: 0.05,
-      clearcoatRoughness: 0.8,
-      bumpMap: bumpTexture,
-      bumpScale: 0.003,
+      clearcoat: 0.2,
+      clearcoatRoughness: 0.4,
+      bumpMap: bumpTexture, // small natural imperfections
+      bumpScale: 0.002,
     });
 
-    return { seedGeo: geo, seedMat: mat };
+    // BARLEY GEO: long narrow grain with a ridge
+    const bGeo = new THREE.CylinderGeometry(0.012, 0.012, 0.05, 12, 6, false);
+    const bPos = bGeo.attributes.position;
+    for (let i = 0; i < bPos.count; i++) {
+      let x = bPos.getX(i);
+      let y = bPos.getY(i);
+      let z = bPos.getZ(i);
+      
+      // Taper ends to make it grain-like
+      const yNorm = Math.abs(y) / 0.025; // 0 at center, 1 at tips
+      const taper = 1 - Math.pow(Math.min(1, yNorm), 1.5);
+      x *= Math.max(0.01, taper);
+      z *= Math.max(0.01, taper);
+      
+      // Subtle ridge (crease) on one side
+      if (z > 0 && Math.abs(x) < 0.006) {
+        z -= 0.004 * taper; // indent
+      }
+      
+      // tiny texture variations
+      x += (Math.random() - 0.5) * 0.001;
+      z += (Math.random() - 0.5) * 0.001;
+
+      bPos.setXYZ(i, x, y, z);
+    }
+    bGeo.computeVertexNormals();
+
+    const bMat = new THREE.MeshStandardMaterial({
+      color: '#d4c29c', // light tan
+      roughness: 0.95, // dry appearance
+      metalness: 0.0,
+      bumpMap: bumpTexture,
+      bumpScale: 0.004,
+    });
+
+    return { maizeGeo: mGeo, maizeMat: mMat, barleyGeo: bGeo, barleyMat: bMat };
   }, []);
 
   // Dust particle — tiny dirt fleck
@@ -81,8 +135,8 @@ export default function SeedMarkers() {
       let sz    = 1.0;
       let rotZ  = 0;
 
-      if (age < 0.0) {
-        // Not yet active
+      if (age < 0.0 || age > 0.5) {
+        // Not yet active or covered by soil
         dummy.position.set(0, -99, 0);
         dummy.scale.set(0, 0, 0);
       } else if (age < 0.38) {
@@ -92,22 +146,18 @@ export default function SeedMarkers() {
         sy = 1.0 + (1 - t) * 0.25; // squash slightly at start
         sx = sz = 1.0 / Math.sqrt(sy);
         rotZ = t * Math.PI * 2.5; // spinning in air
-      } else if (age < 0.52) {
+      } else if (age < 0.45) {
         // Bounce 1
-        const t = (age - 0.38) / 0.14;
+        const t = (age - 0.38) / 0.07;
         y = 0.022 + Math.sin(t * Math.PI) * 0.055;
         sy = 1.0 - Math.sin(t * Math.PI) * 0.18;
         sx = sz = 1.0 / Math.sqrt(Math.max(sy, 0.6));
-      } else if (age < 0.62) {
-        // Settle
-        const t = (age - 0.52) / 0.1;
+      } else {
+        // Settle / resting briefly
+        const t = Math.min(1, (age - 0.45) / 0.05);
         sy = THREE.MathUtils.lerp(0.88, 1.0, t);
         sx = sz = 1.0;
         y = 0.022;
-      } else {
-        // Resting
-        y = 0.022;
-        sy = sx = sz = 1.0;
       }
 
       dummy.position.set(seed.x, y, seed.z);
@@ -163,7 +213,7 @@ export default function SeedMarkers() {
 
   return (
     <>
-      <instancedMesh ref={seedMeshRef} args={[seedGeo, seedMat, MAX_SEEDS]} castShadow receiveShadow />
+      <instancedMesh ref={seedMeshRef} args={[selectedCrop === 'MAIZE' ? maizeGeo : barleyGeo, selectedCrop === 'MAIZE' ? maizeMat : barleyMat, MAX_SEEDS]} castShadow receiveShadow />
       <instancedMesh ref={dustMeshRef} args={[dustGeo, dustMat, MAX_DUST]} />
     </>
   );

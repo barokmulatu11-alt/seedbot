@@ -33,7 +33,28 @@ export function RobotStateProvider({ children }) {
   // Expose sliders control step states
   const [speedStep, setSpeedStepState] = useState(Constants.SPEED_STEP_DEFAULT);
   const [rateStep, setRateStepState] = useState(5); // 1-10 corresponding to rate chars 'a'-'j'
-  const [seedSpacing, setSeedSpacing] = useState(20); // Seed spacing in cm (default 20cm)
+  
+  // Crop & Planting parameters
+  const [selectedCrop, setSelectedCropState] = useState('MAIZE');
+  const [seedSpacing, setSeedSpacing] = useState(25); // cm
+  const [plantingDepth, setPlantingDepth] = useState(5); // cm
+  const [rowSpacing, setRowSpacing] = useState(70); // cm
+  const [seedsRemaining, setSeedsRemaining] = useState(10000);
+
+  const setSelectedCrop = useCallback((crop) => {
+    setSelectedCropState(crop);
+    if (crop === 'MAIZE') {
+      setSeedSpacing(25);
+      setPlantingDepth(5);
+      setRowSpacing(70);
+      setSeedsRemaining(10000);
+    } else if (crop === 'BARLEY') {
+      setSeedSpacing(5);
+      setPlantingDepth(3);
+      setRowSpacing(20);
+      setSeedsRemaining(10000);
+    }
+  }, []);
 
   const setSpeedStep = useCallback((val) => {
     speedStepRef.current = val;
@@ -62,7 +83,7 @@ export function RobotStateProvider({ children }) {
   const deployProgress = useRef(0);
 
   const seedTimer = useRef(0);
-  const lastSeedPosition = useRef(null);
+  const lastSeedPosition = useRef({ x: -14.0, y: 0.0, z: -10.5 });
 
   const autopilotTime = useRef(0);
   const isStopped = useRef(false);
@@ -227,6 +248,14 @@ export function RobotStateProvider({ children }) {
     setCameraMode,
     seedSpacing,
     setSeedSpacing,
+    plantingDepth,
+    setPlantingDepth,
+    rowSpacing,
+    setRowSpacing,
+    selectedCrop,
+    setSelectedCrop,
+    seedsRemaining,
+    setSeedsRemaining,
     isNight,
     setIsNight
   };

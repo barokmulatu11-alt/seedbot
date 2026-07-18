@@ -17,7 +17,14 @@ function HUD() {
     cameraMode,
     setCameraMode,
     seedSpacing,
-    setSeedSpacing
+    setSeedSpacing,
+    plantingDepth,
+    setPlantingDepth,
+    rowSpacing,
+    selectedCrop,
+    setSelectedCrop,
+    seedsRemaining,
+    seeds
   } = useRobotState();
 
   const isConnected = connectionState === 'CONNECTED';
@@ -70,7 +77,10 @@ function HUD() {
 
   // Compute filled track percentages for the sliders
   const speedPercent = (speedStep / 9) * 100;
-  const spacingPercent = ((seedSpacing - 10) / 40) * 100;
+  const spacingPercent = ((seedSpacing - 5) / 45) * 100;
+  const depthPercent = ((plantingDepth - 1) / 9) * 100;
+
+  const expectedYield = Math.floor(seeds.length * 0.85);
 
   return (
     <div className="hud-layer" style={{ height: 'calc(100% - 60px)', top: '60px' }}>
@@ -151,6 +161,49 @@ function HUD() {
           </div>
         </div>
         
+        {/* Crop Selection & Telemetry Panel */}
+        <div className="telemetry-panel" style={{ background: 'rgba(255, 255, 255, 0.03)', border: '1px solid rgba(255, 255, 255, 0.05)', borderRadius: '8px', padding: '10px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span style={{ fontSize: '0.65rem', fontWeight: 'bold', color: 'var(--text-secondary)', letterSpacing: '0.05em' }}>CROP SELECTION</span>
+            <select
+              value={selectedCrop}
+              onChange={(e) => setSelectedCrop(e.target.value)}
+              style={{
+                background: 'rgba(0, 0, 0, 0.5)',
+                color: '#fff',
+                border: '1px solid rgba(255, 255, 255, 0.1)',
+                borderRadius: '4px',
+                padding: '4px 8px',
+                fontSize: '0.7rem',
+                outline: 'none',
+                cursor: 'pointer'
+              }}
+            >
+              <option value="MAIZE">Maize</option>
+              <option value="BARLEY">Barley</option>
+            </select>
+          </div>
+          
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px', fontSize: '0.65rem', color: 'var(--text-primary)' }}>
+            <div style={{ display: 'flex', flexDirection: 'column' }}>
+              <span style={{ color: 'var(--text-secondary)', fontSize: '0.55rem' }}>REMAINING</span>
+              <span style={{ fontWeight: 'bold' }}>{seedsRemaining} seeds</span>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column' }}>
+              <span style={{ color: 'var(--text-secondary)', fontSize: '0.55rem' }}>ACCURACY</span>
+              <span style={{ fontWeight: 'bold', color: '#10b981' }}>99.8%</span>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column' }}>
+              <span style={{ color: 'var(--text-secondary)', fontSize: '0.55rem' }}>ROW SPACING</span>
+              <span style={{ fontWeight: 'bold' }}>{rowSpacing} cm</span>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column' }}>
+              <span style={{ color: 'var(--text-secondary)', fontSize: '0.55rem' }}>EST. YIELD</span>
+              <span style={{ fontWeight: 'bold' }}>{expectedYield} plants</span>
+            </div>
+          </div>
+        </div>
+        
         {/* Sliders layout stack */}
         <div className="sliders-container">
           {/* Speed slider */}
@@ -181,7 +234,7 @@ function HUD() {
             </div>
             <input 
               type="range" 
-              min="10" 
+              min="5" 
               max="50" 
               value={seedSpacing}
               onChange={(e) => setSeedSpacing(parseInt(e.target.value))}
@@ -189,6 +242,26 @@ function HUD() {
               className="glass-range-input"
               style={{
                 background: `linear-gradient(to right, var(--accent) 0%, var(--accent) ${spacingPercent}%, rgba(255, 255, 255, 0.08) ${spacingPercent}%, rgba(255, 255, 255, 0.08) 100%)`
+              }}
+            />
+          </div>
+
+          {/* Planting depth slider */}
+          <div className="slider-row">
+            <div className="slider-label">
+              <span>Planting Depth</span>
+              <span className="slider-val">{plantingDepth} cm</span>
+            </div>
+            <input 
+              type="range" 
+              min="1" 
+              max="10" 
+              value={plantingDepth}
+              onChange={(e) => setPlantingDepth(parseInt(e.target.value))}
+              disabled={!isConnected}
+              className="glass-range-input"
+              style={{
+                background: `linear-gradient(to right, var(--accent) 0%, var(--accent) ${depthPercent}%, rgba(255, 255, 255, 0.08) ${depthPercent}%, rgba(255, 255, 255, 0.08) 100%)`
               }}
             />
           </div>

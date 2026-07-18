@@ -75,7 +75,9 @@ export default function RobotModel({ speedStep, rateStep, connectionState, isSho
     currentLinearVelocity,
     isNight,
     isSowing,
-    deployProgress
+    deployProgress,
+    selectedCrop,
+    seedsRemaining
   } = useRobotState();
 
   const groupRef       = useRef();
@@ -328,6 +330,16 @@ export default function RobotModel({ speedStep, rateStep, connectionState, isSho
       transparent: true,
       emissive: '#fff8d0',
       emissiveIntensity: 2.2,
+    }),
+    
+    // Seed Piles inside Hopper
+    maizePile: new THREE.MeshStandardMaterial({
+      color: '#e8aa1c',
+      roughness: 0.4,
+    }),
+    barleyPile: new THREE.MeshStandardMaterial({
+      color: '#d4c29c',
+      roughness: 0.9,
     }),
   }), []);
 
@@ -898,6 +910,22 @@ export default function RobotModel({ speedStep, rateStep, connectionState, isSho
           <mesh castShadow position={[-0.24, 0.80, 0]} material={M.hopper}>
             <cylinderGeometry args={[0.26, 0.16, 0.45, 20]} />
           </mesh>
+          
+          {/* Seed Pile inside Hopper */}
+          {seedsRemaining > 0 && (
+            <mesh 
+              position={[-0.24, 0.80 + (0.45/2) - (0.45 * (1 - (seedsRemaining / 10000)) / 2) - 0.02, 0]} 
+              material={selectedCrop === 'MAIZE' ? M.maizePile : M.barleyPile}
+            >
+              <cylinderGeometry args={[
+                0.25 - 0.09 * (1 - (seedsRemaining / 10000)), // Top radius decreases as it gets lower
+                0.16, // Bottom radius
+                0.45 * (seedsRemaining / 10000), // Height based on remaining seeds
+                20
+              ]} />
+            </mesh>
+          )}
+
           <mesh position={[-0.24, 1.025, 0]} rotation={[Math.PI/2, 0, 0]}>
             <torusGeometry args={[0.255, 0.018, 10, 28]} />
             <meshStandardMaterial color="#c94f00" roughness={0.35} metalness={0.05} />

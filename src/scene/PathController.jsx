@@ -46,13 +46,19 @@ export default function PathController({ speedStep, connectionState }) {
     targetXDirection,
     pivotX,
     seedSpacing,
-    deployProgress
+    rowSpacing,
+    deployProgress,
+    seedsRemaining,
+    setSeedsRemaining,
+    lastSeedPosition
   } = useRobotState();
 
   // Visual guidance lines
   const pathLineGeometry = useMemo(() => {
     const points = [];
-    const rowsZ = Array.from({length: 21}, (_, i) => -10.5 + i * 1.0);
+    const gap = rowSpacing / 100;
+    const numRows = Math.floor(21 / gap) + 1;
+    const rowsZ = Array.from({length: numRows}, (_, i) => -10.5 + i * gap);
     for (let r = 0; r < rowsZ.length; r++) {
       const z = rowsZ[r];
       if (r % 2 === 0) {
@@ -69,7 +75,7 @@ export default function PathController({ speedStep, connectionState }) {
       }
     }
     return new THREE.BufferGeometry().setFromPoints(points);
-  }, []);
+  }, [rowSpacing]);
 
   useFrame((state, delta) => {
     if (connectionState !== 'CONNECTED') return;
@@ -88,7 +94,9 @@ export default function PathController({ speedStep, connectionState }) {
       setIsAutopilot(autopilotShouldActive);
       if (autopilotShouldActive) {
         // Snap targetRowZ to the closest row to prevent visual teleport jumps when resuming
-        const rowsZ = Array.from({length: 21}, (_, i) => -10.5 + i * 1.0);
+        const gap = rowSpacing / 100;
+        const numRows = Math.floor(21 / gap) + 1;
+        const rowsZ = Array.from({length: numRows}, (_, i) => -10.5 + i * gap);
         const closestZ = rowsZ.reduce((prev, curr) =>
           Math.abs(curr - botPosition.current.z) < Math.abs(prev - botPosition.current.z) ? curr : prev
         );
@@ -118,7 +126,7 @@ export default function PathController({ speedStep, connectionState }) {
         // BOUSTROPHEDON STATE MACHINE
         // ─────────────────────────────────────────────────────
         const BOUNDS = 14.0;
-        const ROW_GAP = 1.0;
+        const ROW_GAP = rowSpacing / 100;
 
         switch (autoState.current) {
 
@@ -275,32 +283,49 @@ export default function PathController({ speedStep, connectionState }) {
 
     // ── Seed drop ────────────────────────────────────────────────────────
     const spacingM = seedSpacing / 100;
-    const speed = Math.max(Math.abs(currentLinearVelocity.current), 0.1);
-    const rateInterval = (spacingM / speed) * 1000;
-
+    
     if (!isStopped.current && Math.abs(currentLinearVelocity.current) > 0.01) {
-      seedTimer.current += dt * 1000;
-      if (seedTimer.current >= rateInterval) {
-        seedTimer.current = 0;
-        
-        // ONLY drop seeds if mechanisms are physically deployed
-        if (deployProgress.current > 0.8) {
-          const nozzleOffset = 0.0;
-          const dropX = px + nozzleOffset * Math.cos(heading);
-        const dropZ = pz - nozzleOffset * Math.sin(heading);
-        servoCycleTime.current = 0;
-        setSeeds(prev => {
-          const list = [...prev, {
-            id: Date.now() + Math.random(),
-            x: dropX,
-            z: dropZ,
-            timePlanted: state.clock.getElapsedTime()
-          }];
-          if (list.length > 250) list.shift();
-          return list;
-        });
+      const dx = px - lastSeedPosition.current.x;
+      const dz = pz - lastSeedPosition.current.z;
+      const distance = Math.sqrt(dx * dx + dz * dz);
+      
+      if (distance >= spacingM) {
+        const isDrivingStraight = !autopilotShouldActive || autoState.current === 0;
+
+        // ONLY drop seeds if mechanisms are physically deployed and we have seeds remaining
+        if (deployProgress.current > 0.8 && seedsRemaining > 0 && isDrivingStraight) {
+          let dropX, dropZ;
+          
+          if (distance > spacingM * 1.5) {
+            // Snap to current position to avoid rapid fire after a turn or teleport
+            dropX = px;
+            dropZ = pz;
+          } else {
+            // Exactly spacingM along the centerline from lastSeedPosition heading vector
+            dropX = lastSeedPosition.current.x + spacingM * Math.cos(heading);
+            dropZ = lastSeedPosition.current.z - spacingM * Math.sin(heading);
+          }
+          
+          lastSeedPosition.current = { x: dropX, y: 0, z: dropZ };
+          servoCycleTime.current = 0;
+          setSeedsRemaining(prev => prev - 1);
+          setSeeds(prev => {
+            const list = [...prev, {
+              id: Date.now() + Math.random(),
+              x: dropX,
+              z: dropZ,
+              timePlanted: state.clock.getElapsedTime()
+            }];
+            if (list.length > 250) list.shift();
+            return list;
+          });
+        } else {
+          // Keep lastSeedPosition synced if we can't plant, so when we resume it starts planting from current
+          lastSeedPosition.current = { x: px, y: 0, z: pz };
         }
       }
+    } else {
+       lastSeedPosition.current = { x: px, y: 0, z: pz };
     }
 
     // ── Servo gate cycling ───────────────────────────────────────────────
