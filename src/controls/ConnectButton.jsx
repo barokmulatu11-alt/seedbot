@@ -59,7 +59,7 @@ export default function ConnectButton() {
       strokeLinecap="round" 
       strokeLinejoin="round"
     >
-      <path d="M6.5 6.5h11l-11 11h11M12 2v20M12 2l7 5-14 10 14 5-7 5" />
+      <path d="m7 17 9.2-9.2L12 3v18l4.2-4.2L7 7" />
     </svg>
   );
 
