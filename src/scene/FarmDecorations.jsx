@@ -348,11 +348,11 @@ function HugeSign({ position, rotation }) {
   return (
     <group position={position} rotation={rotation}>
       {/* Posts */}
-      <mesh position={[-2, 2, 0]} castShadow>
+      <mesh position={[-3.3, 2, -0.1]} castShadow>
         <cylinderGeometry args={[0.2, 0.2, 4, 8]} />
         <meshStandardMaterial color="#5e4a30" roughness={0.94} metalness={0.02} />
       </mesh>
-      <mesh position={[2, 2, 0]} castShadow>
+      <mesh position={[3.3, 2, -0.1]} castShadow>
         <cylinderGeometry args={[0.2, 0.2, 4, 8]} />
         <meshStandardMaterial color="#5e4a30" roughness={0.94} metalness={0.02} />
       </mesh>

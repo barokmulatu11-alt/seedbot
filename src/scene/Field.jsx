@@ -327,13 +327,13 @@ export default function Field() {
             <boxGeometry args={[4.2, 1.4, 0.08]} />
             <meshStandardMaterial color="#4a2e15" roughness={0.9} />
           </mesh>
-          
+
           {/* Dark Backing Board */}
           <mesh position={[0, 0, 0.04]}>
             <boxGeometry args={[3.9, 1.1, 0.02]} />
             <meshStandardMaterial color="#111111" roughness={0.4} metalness={0.6} />
           </mesh>
-          
+
           {/* Glowing Neon-Style Text */}
           <Text
             position={[0, 0.05, 0.06]}
@@ -344,12 +344,12 @@ export default function Field() {
             outlineWidth={0.03}
             outlineColor="#ea580c"
           >
-            Tung Tung Sahur
+            67 Barn
           </Text>
 
           {/* Golden Accent Lighting */}
           <pointLight position={[0, 0, 0.4]} intensity={2.5} distance={6} decay={2} color="#fcd34d" />
-          
+
           {/* Physical Lamp Fixtures on Top */}
           {[-1.5, 0, 1.5].map((x, i) => (
             <group key={i} position={[x, 0.75, 0.15]} rotation={[Math.PI / 4, 0, 0]}>
