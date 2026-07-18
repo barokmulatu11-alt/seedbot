@@ -359,21 +359,21 @@ function HugeSign({ position, rotation }) {
       
       {/* Sign Board */}
       <mesh position={[0, 4, 0]} castShadow receiveShadow>
-        <boxGeometry args={[6, 4, 0.2]} />
+        <boxGeometry args={[7.5, 3.2, 0.2]} />
         <meshStandardMaterial color="#222222" roughness={0.8} metalness={0.1} />
       </mesh>
       
       {/* Text */}
       <Text
         position={[0, 4, 0.11]}
-        fontSize={3.2}
+        fontSize={1.5}
         color="#f1f5f9"
         anchorX="center"
         anchorY="middle"
         outlineWidth={0.02}
         outlineColor="#000000"
       >
-        67
+        67 farm
       </Text>
     </group>
   );
