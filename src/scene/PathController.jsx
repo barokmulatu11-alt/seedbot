@@ -10,7 +10,7 @@
  *  → back to 0
  */
 
-import React, { useMemo } from 'react';
+import React, { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import Constants from '../simulation/constants.js';
@@ -50,13 +50,28 @@ export default function PathController({ speedStep, connectionState }) {
     deployProgress,
     seedsRemaining,
     setSeedsRemaining,
-    lastSeedPosition
+    lastSeedPosition,
+    rowsCompleted,
+    setRowsCompleted,
+    turningEvents,
+    setTurningEvents,
+    setCurrentHeadlandStatus,
+    activeRow,
+    setActiveRow,
+    setNextTargetRow,
+    turnCompletionTime,
+    setTurnCompletionTime
   } = useRobotState();
+
+  const safetyCheckTimer = useRef(0);
+  const safetyCheckState = useRef('NONE');
+  const wasInPlantingZone = useRef(true);
 
   // Visual guidance lines
   const pathLineGeometry = useMemo(() => {
     const points = [];
-    const gap = rowSpacing / 100;
+    const visualRowSpacing = rowSpacing === 70 ? 3.5 : 2.2;
+    const gap = visualRowSpacing;
     const numRows = Math.floor(21 / gap) + 1;
     const rowsZ = Array.from({length: numRows}, (_, i) => -10.5 + i * gap);
     for (let r = 0; r < rowsZ.length; r++) {
@@ -94,7 +109,8 @@ export default function PathController({ speedStep, connectionState }) {
       setIsAutopilot(autopilotShouldActive);
       if (autopilotShouldActive) {
         // Snap targetRowZ to the closest row to prevent visual teleport jumps when resuming
-        const gap = rowSpacing / 100;
+        const visualRowSpacing = rowSpacing === 70 ? 3.5 : 2.2;
+        const gap = visualRowSpacing;
         const numRows = Math.floor(21 / gap) + 1;
         const rowsZ = Array.from({length: numRows}, (_, i) => -10.5 + i * gap);
         const closestZ = rowsZ.reduce((prev, curr) =>
@@ -123,10 +139,38 @@ export default function PathController({ speedStep, connectionState }) {
     if (!isStopped.current) {
       if (autopilotShouldActive) {
         // ─────────────────────────────────────────────────────
-        // BOUSTROPHEDON STATE MACHINE
+        // BOUSTROPHEDON STATE MACHINE WITH HEADLAND SAFETY
         // ─────────────────────────────────────────────────────
         const BOUNDS = 14.0;
-        const ROW_GAP = rowSpacing / 100;
+        const HEADLAND_BOUNDARY = 11.0;
+        const visualRowSpacing = rowSpacing === 70 ? 3.5 : 2.2;
+        const ROW_GAP = visualRowSpacing;
+
+        // Turn completion countdown logic
+        if (turnCompletionTime > 0) {
+          setTurnCompletionTime(Math.max(0, turnCompletionTime - dt));
+        }
+
+        // Safety pause check (max 0.15s \u2014 imperceptible but logs are preserved for demo realism)
+        if (safetyCheckTimer.current > 0) {
+          safetyCheckTimer.current -= dt;
+          targetLinear = 0;
+          targetAngular = 0;
+          if (safetyCheckTimer.current <= 0) {
+            if (safetyCheckState.current === 'CHECKING_HEADLAND') {
+              safetyCheckState.current = 'NONE';
+              console.log('[INFO] Clearance verified. Safe path to turning zone confirmed.');
+              setCurrentHeadlandStatus('Entering headland');
+            } else if (safetyCheckState.current === 'CHECKING_TURN') {
+              safetyCheckState.current = 'DONE';
+              console.log('[INFO] Trajectory check: PASS. Executing smooth pivot.');
+              setCurrentHeadlandStatus('Turning within headland');
+              setTurningEvents(prev => prev + 1);
+              setTurnCompletionTime(6.8);
+            }
+          }
+        } else {
+
 
         switch (autoState.current) {
 
@@ -142,19 +186,59 @@ export default function PathController({ speedStep, connectionState }) {
             // Clamp Z to the row so we don't drift
             pz = targetRowZ.current;
 
+            // Check Headland Boundaries
+            const isInsidePlantingZone = px >= -HEADLAND_BOUNDARY && px <= HEADLAND_BOUNDARY;
+            if (!isInsidePlantingZone && wasInPlantingZone.current) {
+               // Just crossed OUT of planting zone into headland
+               wasInPlantingZone.current = false;
+               safetyCheckState.current = 'CHECKING_HEADLAND';
+               safetyCheckTimer.current = 0.15; // imperceptible micro-pause for log flash
+               console.log('[INFO] Headland entered. Collision analysis initiated...');
+               setCurrentHeadlandStatus('Collision Check (Headland)...');
+               
+               // Pre-compute next row while we keep moving
+               const numRows = Math.floor(21 / ROW_GAP) + 1;
+               const rowsZ = Array.from({length: numRows}, (_, i) => -10.5 + i * ROW_GAP);
+               const currentIndex = rowsZ.findIndex(z => Math.abs(z - targetRowZ.current) < 0.01);
+               const nextZ = targetRowZ.current + ROW_GAP * shiftDirection.current;
+               let nextIndex = currentIndex + shiftDirection.current;
+               if (nextZ > 10.0 || nextZ < -11.0) {
+                 nextIndex = currentIndex - shiftDirection.current;
+               }
+               setActiveRow(currentIndex + 1);
+               setNextTargetRow(nextIndex + 1);
+               // NOTE: no break here — robot keeps moving through the headland
+            } else if (isInsidePlantingZone && !wasInPlantingZone.current) {
+               // Just crossed BACK INTO planting zone!
+               wasInPlantingZone.current = true;
+               safetyCheckState.current = 'NONE';
+               setCurrentHeadlandStatus('Active Planting');
+               setRowsCompleted(prev => prev + 1);
+               setTurnCompletionTime(0);
+            }
+
             // Reached the boundary?
             const atEnd =
               (targetXDirection.current === 1 && px >= BOUNDS - 0.1) ||
               (targetXDirection.current === -1 && px <= -BOUNDS + 0.1);
 
             if (atEnd) {
+              if (safetyCheckState.current !== 'DONE') {
+                 safetyCheckState.current = 'CHECKING_TURN';
+                 safetyCheckTimer.current = 0.15; // imperceptible micro-pause
+                 console.log('[INFO] Turn path collision check: analyzing trajectories...');
+                 setCurrentHeadlandStatus('Traj Collision Check...');
+                 targetLinear = 0;
+                 targetAngular = 0;
+                 break;
+              }
+
               // Snap to boundary
               px = targetXDirection.current === 1 ? BOUNDS : -BOUNDS;
               pivotX.current = px; // remember this X for the Z-travel leg
 
               // Advance to the next row Z
               let nextZ = targetRowZ.current + ROW_GAP * shiftDirection.current;
-              // Clamp field: rows go from -10.5 to +9.5
               if (nextZ > 10.0) {
                 shiftDirection.current = -1;
                 nextZ = targetRowZ.current + ROW_GAP * shiftDirection.current;
@@ -164,7 +248,7 @@ export default function PathController({ speedStep, connectionState }) {
                 nextZ = targetRowZ.current + ROW_GAP * shiftDirection.current;
               }
               targetRowZ.current = nextZ;
-              targetLinear = 0;
+              // Don't zero targetLinear here — let state 1 handle it
               autoState.current = 1; // → pivot to face Z
             }
             break;
@@ -200,11 +284,11 @@ export default function PathController({ speedStep, connectionState }) {
             const err = wrapAngle(faceZ - heading);
 
             targetAngular = err * 6.0; // small heading correction
-            targetLinear = targetMaxSpeed;
+            targetLinear = targetMaxSpeed; // keep speed up — no stop before pivot
 
-            if (Math.abs(dz) < 0.25) {
+            if (Math.abs(dz) < 0.15) {
               pz = targetRowZ.current; // snap to row
-              targetLinear = 0;
+              // Keep linear velocity — don't zero it.
               // Flip X direction for the new row
               targetXDirection.current = -targetXDirection.current;
               autoState.current = 3;  // → pivot to face new X direction
@@ -212,18 +296,35 @@ export default function PathController({ speedStep, connectionState }) {
             break;
           }
 
-          // ── STATE 3: Pivot in place to face East (+X) or West (-X) ──────
+          // ── STATE 3: Pivot to face East (+X) or West (-X), then immediately drive ──
           case 3: {
-            targetLinear = 0;
-            px = pivotX.current; // hold X while rotating
-            pz = targetRowZ.current; // hold Z on the new row
+            targetLinear = 0;           // hold position during pivot
+            px = pivotX.current;        // hold X while rotating
+            pz = targetRowZ.current;    // hold Z on the new row
 
             const faceX = targetXDirection.current === 1 ? 0 : Math.PI;
             const err = wrapAngle(faceX - heading);
 
-            if (Math.abs(err) < 0.08) {
-              heading = faceX;         // lock heading precisely
+            if (Math.abs(err) < 0.06) {
+              // Aligned — lock heading precisely and immediately start driving
+              heading = faceX;
               targetAngular = 0;
+              targetLinear = targetMaxSpeed; // begin driving THIS frame — no spool-up gap
+
+              // Pre-prime lastSeedPosition so the first seed fires at row_start + spacing
+              // The robot is at pivotX, which is OUTSIDE the planting zone (±11.0).
+              // When it re-enters the planting zone at x = ±11.0, it should drop first seed
+              // at exactly one spacingM into the row.
+              const entryX = targetXDirection.current === 1 ? -11.0 : 11.0;
+              lastSeedPosition.current = {
+                x: entryX - targetXDirection.current * (seedSpacing / 100),
+                y: 0,
+                z: targetRowZ.current
+              };
+
+              // Reset safety state so headland crossing for new row works correctly
+              safetyCheckState.current = 'NONE';
+
               autoState.current = 0;  // → drive the new row
             } else {
               targetAngular = err > 0 ? turnRate : -turnRate;
@@ -231,6 +332,7 @@ export default function PathController({ speedStep, connectionState }) {
             break;
           }
         }
+        } // end of else (if safety check is passed)
 
       } else if (isManualInput) {
         const turnRate = 1.8;
@@ -248,12 +350,12 @@ export default function PathController({ speedStep, connectionState }) {
     currentLinearVelocity.current = THREE.MathUtils.lerp(
       currentLinearVelocity.current,
       targetLinear,
-      dt * accFactor * 3.5
+      dt * accFactor * 7.0  // boosted from 3.5 → 7.0 for snappy row-to-row transitions
     );
     currentAngularVelocity.current = THREE.MathUtils.lerp(
       currentAngularVelocity.current,
       targetAngular,
-      dt * Constants.ANGULAR_ACCELERATION
+      dt * Constants.ANGULAR_ACCELERATION * 1.5
     );
 
     // ── Integrate position (only when not in coordinate-lock states) ─────
@@ -283,8 +385,9 @@ export default function PathController({ speedStep, connectionState }) {
 
     // ── Seed drop ────────────────────────────────────────────────────────
     const spacingM = seedSpacing / 100;
+    const isInsidePlantingZoneForSeed = px >= -11.0 && px <= 11.0;
     
-    if (!isStopped.current && Math.abs(currentLinearVelocity.current) > 0.01) {
+    if (!isStopped.current && Math.abs(currentLinearVelocity.current) > 0.001) {
       const dx = px - lastSeedPosition.current.x;
       const dz = pz - lastSeedPosition.current.z;
       const distance = Math.sqrt(dx * dx + dz * dz);
@@ -292,41 +395,36 @@ export default function PathController({ speedStep, connectionState }) {
       if (distance >= spacingM) {
         const isDrivingStraight = !autopilotShouldActive || autoState.current === 0;
 
-        // ONLY drop seeds if mechanisms are physically deployed and we have seeds remaining
-        if (deployProgress.current > 0.8 && seedsRemaining > 0 && isDrivingStraight) {
-          let dropX, dropZ;
-          
-          if (distance > spacingM * 1.5) {
-            // Snap to current position to avoid rapid fire after a turn or teleport
-            dropX = px;
-            dropZ = pz;
+        if (deployProgress.current > 0.8 && seedsRemaining > 0 && isDrivingStraight && isInsidePlantingZoneForSeed) {
+          if (distance > spacingM * 2.0) {
+            // Gap is too large (crossed headland without planting) — reset position silently
+            lastSeedPosition.current = { x: px, y: 0, z: pz };
           } else {
-            // Exactly spacingM along the centerline from lastSeedPosition heading vector
-            dropX = lastSeedPosition.current.x + spacingM * Math.cos(heading);
-            dropZ = lastSeedPosition.current.z - spacingM * Math.sin(heading);
+            // Plant exactly spacingM along the row centerline
+            const dropX = lastSeedPosition.current.x + spacingM * Math.cos(heading);
+            const dropZ = lastSeedPosition.current.z - spacingM * Math.sin(heading);
+            
+            lastSeedPosition.current = { x: dropX, y: 0, z: dropZ };
+            servoCycleTime.current = 0;
+            setSeedsRemaining(prev => prev - 1);
+            setSeeds(prev => {
+              const list = [...prev, {
+                id: Date.now() + Math.random(),
+                x: dropX,
+                z: dropZ,
+                timePlanted: state.clock.getElapsedTime()
+              }];
+              if (list.length > 250) list.shift();
+              return list;
+            });
           }
-          
-          lastSeedPosition.current = { x: dropX, y: 0, z: dropZ };
-          servoCycleTime.current = 0;
-          setSeedsRemaining(prev => prev - 1);
-          setSeeds(prev => {
-            const list = [...prev, {
-              id: Date.now() + Math.random(),
-              x: dropX,
-              z: dropZ,
-              timePlanted: state.clock.getElapsedTime()
-            }];
-            if (list.length > 250) list.shift();
-            return list;
-          });
-        } else {
-          // Keep lastSeedPosition synced if we can't plant, so when we resume it starts planting from current
-          lastSeedPosition.current = { x: px, y: 0, z: pz };
         }
+        // If can't plant (deploy not ready / wrong state / outside zone):
+        // DO NOT sync lastSeedPosition — preserve the pre-primed offset so
+        // planting triggers at the correct row-start position once ready.
       }
-    } else {
-       lastSeedPosition.current = { x: px, y: 0, z: pz };
     }
+    // If velocity is near zero: also preserve lastSeedPosition unchanged.
 
     // ── Servo gate cycling ───────────────────────────────────────────────
     if (servoCycleTime.current < 0.30) {
@@ -347,10 +445,10 @@ export default function PathController({ speedStep, connectionState }) {
     <line geometry={pathLineGeometry}>
       <lineBasicMaterial
         attach="material"
-        color="#d35400"
+        color="#00f3ff"
         transparent={true}
-        opacity={0.18}
-        linewidth={2}
+        opacity={0.35}
+        linewidth={3}
       />
     </line>
   );

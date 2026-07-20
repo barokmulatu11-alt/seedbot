@@ -30,6 +30,14 @@ export function RobotStateProvider({ children }) {
   const [cameraMode, setCameraMode] = useState('BACK'); // BACK, FRONT, SIDE
   const [isNight, setIsNight] = useState(false); // Day/Night toggle state
 
+  // Demonstration Scaling & Headland Stats
+  const [rowsCompleted, setRowsCompleted] = useState(0);
+  const [turningEvents, setTurningEvents] = useState(0);
+  const [currentHeadlandStatus, setCurrentHeadlandStatus] = useState('Active Planting');
+  const [activeRow, setActiveRow] = useState(1);
+  const [nextTargetRow, setNextTargetRow] = useState(2);
+  const [turnCompletionTime, setTurnCompletionTime] = useState(0);
+
   // Expose sliders control step states
   const [speedStep, setSpeedStepState] = useState(Constants.SPEED_STEP_DEFAULT);
   const [rateStep, setRateStepState] = useState(5); // 1-10 corresponding to rate chars 'a'-'j'
@@ -48,8 +56,8 @@ export function RobotStateProvider({ children }) {
       setPlantingDepth(5);
       setRowSpacing(70);
       setSeedsRemaining(10000);
-    } else if (crop === 'BARLEY') {
-      setSeedSpacing(5);
+    } else if (crop === 'WHEAT') {
+      setSeedSpacing(3);
       setPlantingDepth(3);
       setRowSpacing(20);
       setSeedsRemaining(10000);
@@ -124,6 +132,13 @@ export function RobotStateProvider({ children }) {
           shiftDirection.current = 1;
           targetXDirection.current = 1;
           pivotX.current = -14.0; // start at west boundary, heading east
+
+          // PRE-PRIME lastSeedPosition so first seed fires at row_start + spacing.
+          // Robot enters planting zone at x = -11.0 (heading east, direction +1).
+          // By setting lastSeedPosition to x = -11.0 - defaultSpacing, the distance
+          // check triggers immediately on crossing the planting boundary.
+          const defaultSpacing = 0.25; // 25cm maize default, close enough for wheat too
+          lastSeedPosition.current = { x: -11.0 - defaultSpacing, y: 0.0, z: -10.5 };
         }
       }, 1200);
     }, 1500);
@@ -182,8 +197,11 @@ export function RobotStateProvider({ children }) {
     botPosition.current.x = Math.max(-limit, Math.min(limit, botPosition.current.x));
     botPosition.current.z = Math.max(-limit, Math.min(limit, botPosition.current.z));
 
-    // Snap to closest tilled row Z coordinate
-    const rowsZ = [-10.5, -8.5, -6.5, -4.5, -2.5, -0.5, 1.5, 3.5, 5.5, 7.5, 9.5];
+    // Snap to closest tilled row Z coordinate using visual scaling
+    const visualRowSpacing = rowSpacing === 70 ? 3.5 : 2.2;
+    const gap = visualRowSpacing;
+    const numRows = Math.floor(21 / gap) + 1;
+    const rowsZ = Array.from({length: numRows}, (_, i) => -10.5 + i * gap);
     const closestZ = rowsZ.reduce((prev, curr) => 
       Math.abs(curr - z) < Math.abs(prev - z) ? curr : prev
     );
@@ -199,7 +217,7 @@ export function RobotStateProvider({ children }) {
       botRotation.current = Math.PI; // Face West (negative X)
       targetXDirection.current = -1;
     }
-  }, []);
+  }, [rowSpacing]);
 
   const value = {
     connectionState,
@@ -257,7 +275,19 @@ export function RobotStateProvider({ children }) {
     seedsRemaining,
     setSeedsRemaining,
     isNight,
-    setIsNight
+    setIsNight,
+    rowsCompleted,
+    setRowsCompleted,
+    turningEvents,
+    setTurningEvents,
+    currentHeadlandStatus,
+    setCurrentHeadlandStatus,
+    activeRow,
+    setActiveRow,
+    nextTargetRow,
+    setNextTargetRow,
+    turnCompletionTime,
+    setTurnCompletionTime
   };
 
   return (

@@ -94,6 +94,112 @@ export default function RobotModel({ speedStep, rateStep, connectionState, isSho
   const rearCloserRef  = useRef();
   const trenchRef      = useRef();
 
+  const hopperSeedsRef = useRef();
+
+  const { wheatGeo, wheatMat } = useMemo(() => {
+    const size = 64;
+    const canvas = document.createElement('canvas');
+    canvas.width = size; canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#888888';
+    ctx.fillRect(0, 0, size, size);
+    for (let i = 0; i < 400; i++) {
+      const x = Math.random() * size;
+      const y = Math.random() * size;
+      const v = 80 + Math.random() * 80;
+      ctx.fillStyle = `rgb(${v}, ${v}, ${v})`;
+      ctx.beginPath();
+      ctx.arc(x, y, 0.5 + Math.random(), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    const bumpTexture = new THREE.CanvasTexture(canvas);
+    bumpTexture.wrapS = THREE.RepeatWrapping;
+    bumpTexture.wrapT = THREE.RepeatWrapping;
+
+    // WHEAT GEO: small elongated oval shape with slightly pointed ends and a longitudinal crease
+    const wGeo = new THREE.CylinderGeometry(0.009, 0.009, 0.028, 16, 12, false);
+    const wPos = wGeo.attributes.position;
+    for (let i = 0; i < wPos.count; i++) {
+      let x = wPos.getX(i);
+      let y = wPos.getY(i);
+      let z = wPos.getZ(i);
+      
+      const yNorm = Math.abs(y) / 0.014;
+      const taper = Math.max(0, 1 - yNorm * yNorm); 
+      
+      const pointTaper = 0.15 + 0.85 * taper;
+      x *= pointTaper;
+      z *= pointTaper;
+      
+      x *= 1.15;
+      z *= 0.85;
+
+      if (z > 0) {
+        const xMax = 0.009 * pointTaper * 1.15;
+        const xDistRatio = Math.min(1, Math.abs(x) / (xMax || 1));
+        const creaseDepth = 0.0065 * taper * Math.cos(xDistRatio * Math.PI / 2);
+        z -= creaseDepth;
+        
+        const lobePuff = 0.002 * taper * Math.sin(xDistRatio * Math.PI);
+        z += lobePuff;
+      }
+      
+      x += (Math.random() - 0.5) * 0.0008;
+      y += (Math.random() - 0.5) * 0.0008;
+      z += (Math.random() - 0.5) * 0.0008;
+      
+      wPos.setXYZ(i, x, y, z);
+    }
+    wGeo.computeVertexNormals();
+
+    const wMat = new THREE.MeshStandardMaterial({
+      color: '#cfa270',
+      roughness: 0.95,
+      metalness: 0.0,
+      bumpMap: bumpTexture,
+      bumpScale: 0.005,
+    });
+
+    return { wheatGeo: wGeo, wheatMat: wMat };
+  }, []);
+
+  const hopperSeeds = useMemo(() => {
+    const list = [];
+    const count = 350;
+    
+    // Distribute seeds inside a truncated cone matching the hopper's physical volume
+    for (let i = 0; i < count; i++) {
+      const tY = Math.random(); // 0 to 1
+      const y = 0.58 + 0.44 * tY;
+      const rMax = THREE.MathUtils.lerp(0.13, 0.22, tY);
+      const r = Math.pow(Math.random(), 0.7) * rMax;
+      const theta = Math.random() * Math.PI * 2;
+      
+      const px = -0.24 + r * Math.cos(theta);
+      const pz = r * Math.sin(theta);
+      
+      const rotX = Math.random() * Math.PI * 2;
+      const rotY = Math.random() * Math.PI * 2;
+      const rotZ = Math.random() * Math.PI * 2;
+      const s = 0.85 + Math.random() * 0.3;
+      const randColor = Math.random();
+      
+      list.push({
+        x: px,
+        y: y,
+        z: pz,
+        rotX,
+        rotY,
+        rotZ,
+        scale: s,
+        randColor,
+        tY
+      });
+    }
+    list.sort((a, b) => a.y - b.y);
+    return list;
+  }, []);
+
   // ── OLED canvas ────────────────────────────────────────────────────────────
   const screenCanvas = useMemo(() => {
     const c = document.createElement('canvas');
@@ -349,6 +455,34 @@ export default function RobotModel({ speedStep, rateStep, connectionState, isSho
 
     const t = state.clock.getElapsedTime();
     const speed = currentLinearVelocity?.current ?? 0;
+
+    // Hopper Wheat seeds updates
+    if (selectedCrop === 'WHEAT' && hopperSeedsRef.current) {
+      const dummy = new THREE.Object3D();
+      const color = new THREE.Color();
+      const fillRatio = seedsRemaining / 10000;
+      
+      for (let i = 0; i < hopperSeeds.length; i++) {
+        const seed = hopperSeeds[i];
+        if (seed.tY > fillRatio) {
+          dummy.position.set(0, -99, 0);
+          dummy.scale.set(0, 0, 0);
+        } else {
+          dummy.position.set(seed.x, seed.y, seed.z);
+          dummy.rotation.set(seed.rotX, seed.rotY, seed.rotZ);
+          dummy.scale.set(seed.scale, seed.scale, seed.scale);
+        }
+        dummy.updateMatrix();
+        hopperSeedsRef.current.setMatrixAt(i, dummy.matrix);
+        
+        color.setHSL(0.09 + seed.randColor * 0.03, 0.45 + seed.randColor * 0.15, 0.42 + seed.randColor * 0.12);
+        hopperSeedsRef.current.setColorAt(i, color);
+      }
+      hopperSeedsRef.current.instanceMatrix.needsUpdate = true;
+      if (hopperSeedsRef.current.instanceColor) {
+        hopperSeedsRef.current.instanceColor.needsUpdate = true;
+      }
+    }
 
     // Mechanism deployment animation logic
     const targetDeploy = isShowcase ? showcaseDeploy : (isSowing && connectionState === 'CONNECTED');
@@ -911,8 +1045,8 @@ export default function RobotModel({ speedStep, rateStep, connectionState, isSho
             <cylinderGeometry args={[0.26, 0.16, 0.45, 20]} />
           </mesh>
           
-          {/* Seed Pile inside Hopper */}
-          {seedsRemaining > 0 && (
+          {/* Seed Pile inside Hopper (Maize / Barley) */}
+          {seedsRemaining > 0 && selectedCrop !== 'WHEAT' && (
             <mesh 
               position={[-0.24, 0.80 + (0.45/2) - (0.45 * (1 - (seedsRemaining / 10000)) / 2) - 0.02, 0]} 
               material={selectedCrop === 'MAIZE' ? M.maizePile : M.barleyPile}
@@ -924,6 +1058,15 @@ export default function RobotModel({ speedStep, rateStep, connectionState, isSho
                 20
               ]} />
             </mesh>
+          )}
+
+          {/* Dynamic Wheat Seed Pile inside Hopper (Realistic Kernels) */}
+          {seedsRemaining > 0 && selectedCrop === 'WHEAT' && (
+            <instancedMesh
+              ref={hopperSeedsRef}
+              args={[wheatGeo, wheatMat, hopperSeeds.length]}
+              castShadow
+            />
           )}
 
           <mesh position={[-0.24, 1.025, 0]} rotation={[Math.PI/2, 0, 0]}>

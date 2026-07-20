@@ -24,8 +24,16 @@ function HUD() {
     selectedCrop,
     setSelectedCrop,
     seedsRemaining,
-    seeds
+    seeds,
+    rowsCompleted,
+    turningEvents,
+    currentHeadlandStatus,
+    activeRow,
+    nextTargetRow,
+    turnCompletionTime
   } = useRobotState();
+
+  const [leftTab, setLeftTab] = useState('STATS');
 
   const isConnected = connectionState === 'CONNECTED';
   const [isDiagOpen, setIsDiagOpen] = useState(false);
@@ -77,10 +85,36 @@ function HUD() {
 
   // Compute filled track percentages for the sliders
   const speedPercent = (speedStep / 9) * 100;
-  const spacingPercent = ((seedSpacing - 5) / 45) * 100;
+  const minSpacing = selectedCrop === 'WHEAT' ? 2 : 5;
+  const spacingPercent = ((seedSpacing - minSpacing) / (50 - minSpacing)) * 100;
   const depthPercent = ((plantingDepth - 1) / 9) * 100;
 
-  const expectedYield = Math.floor(seeds.length * 0.85);
+  // Dynamic Planting Accuracy: evaluates percentage of seeds planted within ±0.5 cm of target seedSpacing
+  const plantingAccuracy = React.useMemo(() => {
+    if (seeds.length <= 1) return '100.0%';
+    let withinTolerance = 0;
+    let totalEvaluated = 0;
+    
+    for (let i = 1; i < seeds.length; i++) {
+      const s1 = seeds[i - 1];
+      const s2 = seeds[i];
+      // Skip if they are on different rows (Z gap larger than 10cm)
+      if (Math.abs(s1.z - s2.z) > 0.1) continue; 
+      
+      const distCm = Math.sqrt((s2.x - s1.x) ** 2 + (s2.z - s1.z) ** 2) * 100;
+      const err = Math.abs(distCm - seedSpacing);
+      if (err <= 0.5) {
+        withinTolerance++;
+      }
+      totalEvaluated++;
+    }
+    
+    if (totalEvaluated === 0) return '100.0%';
+    const pct = (withinTolerance / totalEvaluated) * 100;
+    return `${pct.toFixed(1)}%`;
+  }, [seeds, seedSpacing]);
+
+  const expectedYield = Math.floor(seeds.length * (parseFloat(plantingAccuracy) / 100) * 0.95);
 
   return (
     <div className="hud-layer" style={{ height: 'calc(100% - 60px)', top: '60px' }}>
@@ -122,8 +156,153 @@ function HUD() {
         </div>
 
       {/* Faint orbit help hint in bottom-left */}
-      <div className={`overlay-instruction ${showHint ? '' : 'fade-out'}`}>
+      <div className={`overlay-instruction ${showHint ? '' : 'fade-out'}`} style={{ bottom: '260px' }}>
         Drag to orbit &middot; scroll to zoom
+      </div>
+
+      {/* Path Visualization Floating Card (Bottom Center) */}
+      <div style={{
+        position: 'absolute',
+        bottom: '20px',
+        left: '50%',
+        transform: 'translateX(-50%)',
+        background: 'rgba(0, 0, 0, 0.7)',
+        border: '1px solid rgba(0, 243, 255, 0.3)',
+        borderRadius: '12px',
+        padding: '10px 20px',
+        display: 'flex',
+        gap: '24px',
+        alignItems: 'center',
+        backdropFilter: 'blur(8px)',
+        zIndex: 50,
+        pointerEvents: 'none',
+        boxShadow: '0 4px 20px rgba(0,0,0,0.4)',
+        color: '#fff'
+      }}>
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+          <span style={{ fontSize: '0.55rem', color: '#00f3ff', fontWeight: 'bold', textTransform: 'uppercase' }}>Active Row</span>
+          <span style={{ fontSize: '1rem', fontWeight: '800' }}>{activeRow}</span>
+        </div>
+        <div style={{ width: '1px', height: '30px', background: 'rgba(255,255,255,0.1)' }} />
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+          <span style={{ fontSize: '0.55rem', color: '#a8b2d1', fontWeight: 'bold', textTransform: 'uppercase' }}>Status</span>
+          <span style={{ fontSize: '0.8rem', fontWeight: '700', color: currentHeadlandStatus.includes('Planting') ? '#10b981' : '#f59e0b' }}>
+            {currentHeadlandStatus}
+          </span>
+        </div>
+        {turnCompletionTime > 0 && (
+          <>
+            <div style={{ width: '1px', height: '30px', background: 'rgba(255,255,255,0.1)' }} />
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+              <span style={{ fontSize: '0.55rem', color: '#f59e0b', fontWeight: 'bold', textTransform: 'uppercase' }}>Turn Est</span>
+              <span style={{ fontSize: '1rem', fontWeight: '800', color: '#f59e0b' }}>{turnCompletionTime.toFixed(1)}s</span>
+            </div>
+          </>
+        )}
+        <div style={{ width: '1px', height: '30px', background: 'rgba(255,255,255,0.1)' }} />
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+          <span style={{ fontSize: '0.55rem', color: '#a8b2d1', fontWeight: 'bold', textTransform: 'uppercase' }}>Next Row</span>
+          <span style={{ fontSize: '1rem', fontWeight: '800', opacity: 0.7 }}>{nextTargetRow}</span>
+        </div>
+      </div>
+
+      {/* Left UI Panel (Information & Demo Stats) */}
+      <div style={{
+        position: 'absolute',
+        bottom: '1rem',
+        left: '1rem',
+        pointerEvents: 'auto',
+        background: 'var(--glass-bg)',
+        border: '1px solid var(--glass-border)',
+        boxShadow: 'var(--glass-shadow)',
+        backdropFilter: 'var(--glass-blur)',
+        borderRadius: 'var(--radius)',
+        padding: '12px',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: '12px',
+        width: '100%',
+        maxWidth: '280px',
+        color: 'var(--text-primary)',
+        zIndex: 50
+      }}>
+        {/* Tabs */}
+        <div style={{ display: 'flex', gap: '4px', background: 'rgba(0,0,0,0.3)', padding: '4px', borderRadius: '6px' }}>
+          {['STATS', 'CROP INFO', 'SETTINGS'].map(tab => (
+            <button
+              key={tab}
+              onClick={() => setLeftTab(tab)}
+              style={{
+                flex: 1,
+                fontSize: '0.6rem',
+                padding: '4px',
+                background: leftTab === tab ? 'var(--accent)' : 'transparent',
+                color: leftTab === tab ? '#fff' : 'var(--text-secondary)',
+              }}
+            >
+              {tab}
+            </button>
+          ))}
+        </div>
+
+        {/* Tab Content */}
+        <div style={{ minHeight: '160px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+          {leftTab === 'STATS' && (
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', fontSize: '0.65rem' }}>
+              <div style={{ display: 'flex', flexDirection: 'column' }}><span style={{ color: 'var(--text-secondary)', fontSize: '0.55rem' }}>FIELD SIZE</span><span style={{ fontWeight: 'bold' }}>30m x 30m (900 m²)</span></div>
+              <div style={{ display: 'flex', flexDirection: 'column' }}><span style={{ color: 'var(--text-secondary)', fontSize: '0.55rem' }}>VISUAL SPACING</span><span style={{ fontWeight: 'bold' }}>{selectedCrop === 'MAIZE' ? '3.5' : '2.2'} world units</span></div>
+              <div style={{ display: 'flex', flexDirection: 'column' }}><span style={{ color: 'var(--text-secondary)', fontSize: '0.55rem' }}>REAL SPACING</span><span style={{ fontWeight: 'bold' }}>{selectedCrop === 'MAIZE' ? '70 cm' : '20 cm'}</span></div>
+              <div style={{ display: 'flex', flexDirection: 'column' }}><span style={{ color: 'var(--text-secondary)', fontSize: '0.55rem' }}>HEADLAND SIZE</span><span style={{ fontWeight: 'bold' }}>3.0 units (10.7%)</span></div>
+              <div style={{ display: 'flex', flexDirection: 'column' }}><span style={{ color: 'var(--text-secondary)', fontSize: '0.55rem' }}>ROWS COMPLETED</span><span style={{ fontWeight: 'bold' }}>{rowsCompleted}</span></div>
+              <div style={{ display: 'flex', flexDirection: 'column' }}><span style={{ color: 'var(--text-secondary)', fontSize: '0.55rem' }}>TURNING EVENTS</span><span style={{ fontWeight: 'bold' }}>{turningEvents}</span></div>
+              <div style={{ display: 'flex', flexDirection: 'column', gridColumn: 'span 2' }}><span style={{ color: 'var(--text-secondary)', fontSize: '0.55rem' }}>PLANTING ACCURACY</span><span style={{ fontWeight: 'bold', fontSize: '0.8rem', color: '#10b981' }}>{plantingAccuracy}</span></div>
+            </div>
+          )}
+
+          {leftTab === 'CROP INFO' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '0.65rem' }}>
+              <div style={{ display: 'flex', flexDirection: 'column' }}><span style={{ color: 'var(--text-secondary)', fontSize: '0.55rem' }}>ACTIVE CROP</span><span style={{ fontWeight: 'bold', fontSize: '0.8rem' }}>{selectedCrop === 'MAIZE' ? 'Maize (Corn)' : 'Wheat (Triticum)'}</span></div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                <div style={{ display: 'flex', flexDirection: 'column' }}><span style={{ color: 'var(--text-secondary)', fontSize: '0.55rem' }}>REC. SEED SPACING</span><span style={{ fontWeight: 'bold' }}>{selectedCrop === 'MAIZE' ? '25 cm' : '3 cm'}</span></div>
+                <div style={{ display: 'flex', flexDirection: 'column' }}><span style={{ color: 'var(--text-secondary)', fontSize: '0.55rem' }}>REC. ROW SPACING</span><span style={{ fontWeight: 'bold' }}>{selectedCrop === 'MAIZE' ? '70 cm' : '20 cm'}</span></div>
+                <div style={{ display: 'flex', flexDirection: 'column' }}><span style={{ color: 'var(--text-secondary)', fontSize: '0.55rem' }}>REC. DEPTH</span><span style={{ fontWeight: 'bold' }}>{selectedCrop === 'MAIZE' ? '5.0 cm' : '2.5–4.0 cm'}</span></div>
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column' }}><span style={{ color: 'var(--text-secondary)', fontSize: '0.55rem' }}>CHARACTERISTICS</span><span style={{ fontWeight: 'bold', color: 'var(--text-secondary)' }}>{selectedCrop === 'MAIZE' ? 'Large organic wedge kernel, bright yellow' : 'Elongated creased kernel, golden-brown'}</span></div>
+            </div>
+          )}
+
+          {leftTab === 'SETTINGS' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '0.65rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span style={{ fontWeight: 'bold' }}>Demonstration Mode</span>
+                <span style={{ background: '#10b981', color: '#fff', padding: '2px 6px', borderRadius: '4px', fontSize: '0.5rem', fontWeight: '800' }}>ENABLED</span>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', borderTop: '1px solid rgba(255,255,255,0.05)', paddingTop: '6px' }}>
+                <span style={{ color: 'var(--text-secondary)' }}>Autopilot Steering Gain</span><span style={{ fontWeight: 'bold' }}>3.5</span>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span style={{ color: 'var(--text-secondary)' }}>Override Grace Period</span><span style={{ fontWeight: 'bold' }}>2.5s</span>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span style={{ color: 'var(--text-secondary)' }}>Spacing Error Margin</span><span style={{ fontWeight: 'bold' }}>±0.5 cm</span>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Disclaimer Statement */}
+        <div style={{
+          marginTop: 'auto',
+          padding: '8px',
+          background: 'rgba(211, 84, 0, 0.1)',
+          borderLeft: '2px solid var(--accent)',
+          borderRadius: '4px',
+          fontSize: '0.55rem',
+          lineHeight: '1.4',
+          color: 'var(--text-secondary)'
+        }}>
+          Visual spacing has been intentionally exaggerated for demonstration purposes. All planting calculations, telemetry, and agricultural parameters continue to use real-world values.
+        </div>
       </div>
 
       {/* Floating controls card (Connect, Status, Stop, Tabs, Sliders, D-Pad / Body Parts) */}
@@ -180,26 +359,36 @@ function HUD() {
               }}
             >
               <option value="MAIZE">Maize</option>
-              <option value="BARLEY">Barley</option>
+              <option value="WHEAT">Wheat</option>
             </select>
           </div>
           
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px', fontSize: '0.65rem', color: 'var(--text-primary)' }}>
+            <div style={{ display: 'flex', flexDirection: 'column' }}>
+              <span style={{ color: 'var(--text-secondary)', fontSize: '0.55rem' }}>CROP</span>
+              <span style={{ fontWeight: 'bold' }}>{selectedCrop === 'MAIZE' ? 'Maize' : 'Wheat'}</span>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column' }}>
+              <span style={{ color: 'var(--text-secondary)', fontSize: '0.55rem' }}>PLANTING DENSITY</span>
+              <span style={{ fontWeight: 'bold', color: selectedCrop === 'WHEAT' ? '#f59e0b' : '#3b82f6' }}>
+                {selectedCrop === 'WHEAT' ? `${(10000 / (rowSpacing * seedSpacing)).toFixed(1)}/m² (High)` : `${(10000 / (rowSpacing * seedSpacing)).toFixed(1)}/m² (Low)`}
+              </span>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column' }}>
+              <span style={{ color: 'var(--text-secondary)', fontSize: '0.55rem' }}>SPACING</span>
+              <span style={{ fontWeight: 'bold' }}>{seedSpacing} cm</span>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column' }}>
+              <span style={{ color: 'var(--text-secondary)', fontSize: '0.55rem' }}>DEPTH</span>
+              <span style={{ fontWeight: 'bold' }}>{plantingDepth} cm</span>
+            </div>
             <div style={{ display: 'flex', flexDirection: 'column' }}>
               <span style={{ color: 'var(--text-secondary)', fontSize: '0.55rem' }}>REMAINING</span>
               <span style={{ fontWeight: 'bold' }}>{seedsRemaining} seeds</span>
             </div>
             <div style={{ display: 'flex', flexDirection: 'column' }}>
               <span style={{ color: 'var(--text-secondary)', fontSize: '0.55rem' }}>ACCURACY</span>
-              <span style={{ fontWeight: 'bold', color: '#10b981' }}>99.8%</span>
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column' }}>
-              <span style={{ color: 'var(--text-secondary)', fontSize: '0.55rem' }}>ROW SPACING</span>
-              <span style={{ fontWeight: 'bold' }}>{rowSpacing} cm</span>
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column' }}>
-              <span style={{ color: 'var(--text-secondary)', fontSize: '0.55rem' }}>EST. YIELD</span>
-              <span style={{ fontWeight: 'bold' }}>{expectedYield} plants</span>
+              <span style={{ fontWeight: 'bold', color: parseFloat(plantingAccuracy) > 95 ? '#10b981' : '#ef4444' }}>{plantingAccuracy}</span>
             </div>
           </div>
         </div>
@@ -234,7 +423,7 @@ function HUD() {
             </div>
             <input 
               type="range" 
-              min="5" 
+              min={selectedCrop === 'WHEAT' ? 2 : 5}
               max="50" 
               value={seedSpacing}
               onChange={(e) => setSeedSpacing(parseInt(e.target.value))}

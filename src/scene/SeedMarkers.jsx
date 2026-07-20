@@ -1,7 +1,9 @@
 /**
  * @file SeedMarkers.jsx — Photorealistic seeds with gravity, bounce, and dust
- * Seeds are small terracotta spheres that fall, bounce, and settle into furrows.
- * Dust particle bursts appear on impact.
+ * Seeds are small terracotta shapes that fall, bounce, and settle into furrows.
+ * Two separate InstancedMesh objects (maize + wheat) are ALWAYS mounted.
+ * Only the active crop mesh is set visible=true.
+ * This prevents geometry/material swaps and ref invalidations on crop change.
  */
 
 import React, { useRef, useMemo } from 'react';
@@ -14,12 +16,16 @@ const MAX_DUST  = 40;
 
 export default function SeedMarkers() {
   const { seeds, selectedCrop } = useRobotState();
-  const seedMeshRef = useRef();
-  const dustMeshRef = useRef();
+
+  // Separate refs for each crop mesh — never remounted, never invalidated
+  const maizeMeshRef = useRef();
+  const wheatMeshRef = useRef();
+  const dustMeshRef  = useRef();
   const dummy = useMemo(() => new THREE.Object3D(), []);
 
-  const { maizeGeo, maizeMat, barleyGeo, barleyMat } = useMemo(() => {
-    // Create a wrinkled organic bump map
+  // Lock geometry/material objects in stable useMemo — built once, reused forever
+  const { maizeGeo, maizeMat, wheatGeo, wheatMat } = useMemo(() => {
+    // Shared wrinkled organic bump map
     const size = 64;
     const canvas = document.createElement('canvas');
     canvas.width = size; canvas.height = size;
@@ -39,77 +45,73 @@ export default function SeedMarkers() {
     bumpTexture.wrapS = THREE.RepeatWrapping;
     bumpTexture.wrapT = THREE.RepeatWrapping;
 
-    // MAIZE GEO: wedge / irregular triangle
+    // ── MAIZE: wedge / irregular triangle kernel ─────────────────────────────
     const mGeo = new THREE.BoxGeometry(0.035, 0.045, 0.02, 6, 6, 3);
     const mPos = mGeo.attributes.position;
     for (let i = 0; i < mPos.count; i++) {
       let x = mPos.getX(i);
       let y = mPos.getY(i);
       let z = mPos.getZ(i);
-      // Pinch bottom (y < 0)
-      const taper = Math.max(0, Math.min(1, (y + 0.0225) / 0.045)); // 0 at bottom, 1 at top
-      x *= (0.3 + 0.7 * Math.pow(taper, 0.5)); // wide top, narrow bottom
+      const taper = Math.max(0, Math.min(1, (y + 0.0225) / 0.045));
+      x *= (0.3 + 0.7 * Math.pow(taper, 0.5));
       z *= (0.5 + 0.5 * taper);
-      
-      // slightly curve surfaces
-      z += Math.sin(taper * Math.PI) * 0.005; 
-      
-      // natural imperfections
+      z += Math.sin(taper * Math.PI) * 0.005;
       x += (Math.random() - 0.5) * 0.002;
       y += (Math.random() - 0.5) * 0.002;
       z += (Math.random() - 0.5) * 0.002;
-      
       mPos.setXYZ(i, x, y, z);
     }
     mGeo.computeVertexNormals();
 
     const mMat = new THREE.MeshPhysicalMaterial({
-      color: '#e8aa1c', // Golden yellow with orange tint
-      roughness: 0.35, // semi-gloss
+      color: '#e8aa1c',
+      roughness: 0.35,
       metalness: 0.0,
       clearcoat: 0.2,
       clearcoatRoughness: 0.4,
-      bumpMap: bumpTexture, // small natural imperfections
+      bumpMap: bumpTexture,
       bumpScale: 0.002,
     });
 
-    // BARLEY GEO: long narrow grain with a ridge
-    const bGeo = new THREE.CylinderGeometry(0.012, 0.012, 0.05, 12, 6, false);
-    const bPos = bGeo.attributes.position;
-    for (let i = 0; i < bPos.count; i++) {
-      let x = bPos.getX(i);
-      let y = bPos.getY(i);
-      let z = bPos.getZ(i);
-      
-      // Taper ends to make it grain-like
-      const yNorm = Math.abs(y) / 0.025; // 0 at center, 1 at tips
-      const taper = 1 - Math.pow(Math.min(1, yNorm), 1.5);
-      x *= Math.max(0.01, taper);
-      z *= Math.max(0.01, taper);
-      
-      // Subtle ridge (crease) on one side
-      if (z > 0 && Math.abs(x) < 0.006) {
-        z -= 0.004 * taper; // indent
+    // ── WHEAT: elongated oval with creased longitudinal groove ───────────────
+    const wGeo = new THREE.CylinderGeometry(0.009, 0.009, 0.028, 16, 12, false);
+    const wPos = wGeo.attributes.position;
+    for (let i = 0; i < wPos.count; i++) {
+      let x = wPos.getX(i);
+      let y = wPos.getY(i);
+      let z = wPos.getZ(i);
+      const yNorm = Math.abs(y) / 0.014;
+      const taper = Math.max(0, 1 - yNorm * yNorm);
+      const pointTaper = 0.15 + 0.85 * taper;
+      x *= pointTaper;
+      z *= pointTaper;
+      x *= 1.15;
+      z *= 0.85;
+      if (z > 0) {
+        const xMax = 0.009 * pointTaper * 1.15;
+        const xDistRatio = Math.min(1, Math.abs(x) / (xMax || 1));
+        const creaseDepth = 0.0065 * taper * Math.cos(xDistRatio * Math.PI / 2);
+        z -= creaseDepth;
+        const lobePuff = 0.002 * taper * Math.sin(xDistRatio * Math.PI);
+        z += lobePuff;
       }
-      
-      // tiny texture variations
-      x += (Math.random() - 0.5) * 0.001;
-      z += (Math.random() - 0.5) * 0.001;
-
-      bPos.setXYZ(i, x, y, z);
+      x += (Math.random() - 0.5) * 0.0008;
+      y += (Math.random() - 0.5) * 0.0008;
+      z += (Math.random() - 0.5) * 0.0008;
+      wPos.setXYZ(i, x, y, z);
     }
-    bGeo.computeVertexNormals();
+    wGeo.computeVertexNormals();
 
-    const bMat = new THREE.MeshStandardMaterial({
-      color: '#d4c29c', // light tan
-      roughness: 0.95, // dry appearance
+    const wMat = new THREE.MeshStandardMaterial({
+      color: '#cfa270',
+      roughness: 0.95,
       metalness: 0.0,
       bumpMap: bumpTexture,
-      bumpScale: 0.004,
+      bumpScale: 0.005,
     });
 
-    return { maizeGeo: mGeo, maizeMat: mMat, barleyGeo: bGeo, barleyMat: bMat };
-  }, []);
+    return { maizeGeo: mGeo, maizeMat: mMat, wheatGeo: wGeo, wheatMat: wMat };
+  }, []); // ← empty deps: built ONCE, never regenerated
 
   // Dust particle — tiny dirt fleck
   const dustGeo = useMemo(() => new THREE.SphereGeometry(0.018, 4, 4), []);
@@ -120,61 +122,102 @@ export default function SeedMarkers() {
     depthWrite: false,
   }), []);
 
+  // Lock which mesh ref to use — stable reference throughout the session
+  // We read selectedCrop inside useFrame directly for color variation, which is fine.
+  // The geometry/material backing the instancedMesh NEVER changes — only visibility.
+
   useFrame((state) => {
-    if (!seedMeshRef.current) return;
+    const isMaize = selectedCrop === 'MAIZE';
+    const activeMeshRef = isMaize ? maizeMeshRef : wheatMeshRef;
+    const inactiveMeshRef = isMaize ? wheatMeshRef : maizeMeshRef;
+
+    // Ensure correct visibility — toggle without remounting
+    if (activeMeshRef.current) activeMeshRef.current.visible = true;
+    if (inactiveMeshRef.current) inactiveMeshRef.current.visible = false;
+
+    if (!activeMeshRef.current) return;
+
     const time = state.clock.getElapsedTime();
     const activeCount = Math.min(seeds.length, MAX_SEEDS);
+    const colorObj = new THREE.Color();
 
     for (let i = 0; i < activeCount; i++) {
       const seed = seeds[i];
       const age  = time - seed.timePlanted;
 
-      let y     = 0.022;
-      let sx    = 1.0;
-      let sy    = 1.0;
-      let sz    = 1.0;
-      let rotZ  = 0;
+      // Stable per-seed pseudo-random value based on ID
+      const hash = Math.sin(seed.id) * 10000;
+      const rand = hash - Math.floor(hash);
+
+      let y  = 0.022;
+      let sx = 1.0, sy = 1.0, sz = 1.0;
 
       if (age < 0.0 || age > 0.5) {
-        // Not yet active or covered by soil
         dummy.position.set(0, -99, 0);
         dummy.scale.set(0, 0, 0);
+        dummy.rotation.set(0, 0, 0);
       } else if (age < 0.38) {
-        // Falling with realistic gravity curve
         const t = age / 0.38;
         y = 0.72 - t * t * (0.72 - 0.022);
-        sy = 1.0 + (1 - t) * 0.25; // squash slightly at start
+        sy = 1.0 + (1 - t) * 0.25;
         sx = sz = 1.0 / Math.sqrt(sy);
-        rotZ = t * Math.PI * 2.5; // spinning in air
+        const rotZ = t * Math.PI * 2.5;
+        dummy.rotation.set(rand * Math.PI, rotZ, rand * Math.PI);
       } else if (age < 0.45) {
-        // Bounce 1
         const t = (age - 0.38) / 0.07;
         y = 0.022 + Math.sin(t * Math.PI) * 0.055;
         sy = 1.0 - Math.sin(t * Math.PI) * 0.18;
         sx = sz = 1.0 / Math.sqrt(Math.max(sy, 0.6));
+        const rotZ = Math.PI * 2.5 + t * Math.PI * 0.5;
+        dummy.rotation.set(rand * Math.PI, rotZ, rand * Math.PI);
       } else {
-        // Settle / resting briefly
         const t = Math.min(1, (age - 0.45) / 0.05);
         sy = THREE.MathUtils.lerp(0.88, 1.0, t);
         sx = sz = 1.0;
         y = 0.022;
+        dummy.rotation.set(
+          (rand - 0.5) * 0.2,
+          rand * Math.PI * 2,
+          (rand - 0.5) * 0.2
+        );
       }
 
       dummy.position.set(seed.x, y, seed.z);
       dummy.scale.set(sx, sy, sz);
-      dummy.rotation.z = rotZ;
       dummy.updateMatrix();
-      seedMeshRef.current.setMatrixAt(i, dummy.matrix);
+      activeMeshRef.current.setMatrixAt(i, dummy.matrix);
+
+      // Color variation locked to active crop — never bleeds between crops
+      if (isMaize) {
+        colorObj.setHSL(0.10 + rand * 0.02, 0.85, 0.45 + rand * 0.1);
+      } else {
+        colorObj.setHSL(0.09 + rand * 0.03, 0.45 + rand * 0.15, 0.42 + rand * 0.12);
+      }
+      activeMeshRef.current.setColorAt(i, colorObj);
     }
 
-    // Hide unused
+    // Hide unused slots in active mesh
     for (let i = activeCount; i < MAX_SEEDS; i++) {
       dummy.position.set(0, -99, 0);
       dummy.scale.set(0, 0, 0);
       dummy.updateMatrix();
-      seedMeshRef.current.setMatrixAt(i, dummy.matrix);
+      activeMeshRef.current.setMatrixAt(i, dummy.matrix);
     }
-    seedMeshRef.current.instanceMatrix.needsUpdate = true;
+    activeMeshRef.current.instanceMatrix.needsUpdate = true;
+    if (activeMeshRef.current.instanceColor) {
+      activeMeshRef.current.instanceColor.needsUpdate = true;
+    }
+
+    // Clear inactive mesh (hide all slots)
+    if (inactiveMeshRef.current) {
+      for (let i = 0; i < MAX_SEEDS; i++) {
+        dummy.position.set(0, -99, 0);
+        dummy.scale.set(0, 0, 0);
+        dummy.updateMatrix();
+        inactiveMeshRef.current.setMatrixAt(i, dummy.matrix);
+      }
+      inactiveMeshRef.current.instanceMatrix.needsUpdate = true;
+    }
 
     // Dust particles near recent impact points
     if (dustMeshRef.current) {
@@ -188,7 +231,7 @@ export default function SeedMarkers() {
         } else {
           const t = (age - 0.38) / 0.32;
           const spread = t * 0.14;
-          const angle = i * 1.2;
+          const angle  = i * 1.2;
           dummy.position.set(
             seed.x + Math.cos(angle) * spread,
             0.025 + t * 0.04,
@@ -213,7 +256,23 @@ export default function SeedMarkers() {
 
   return (
     <>
-      <instancedMesh ref={seedMeshRef} args={[selectedCrop === 'MAIZE' ? maizeGeo : barleyGeo, selectedCrop === 'MAIZE' ? maizeMat : barleyMat, MAX_SEEDS]} castShadow receiveShadow />
+      {/* MAIZE InstancedMesh — always mounted, visibility controlled in useFrame */}
+      <instancedMesh
+        ref={maizeMeshRef}
+        args={[maizeGeo, maizeMat, MAX_SEEDS]}
+        castShadow
+        receiveShadow
+        visible={true}
+      />
+      {/* WHEAT InstancedMesh — always mounted, visibility controlled in useFrame */}
+      <instancedMesh
+        ref={wheatMeshRef}
+        args={[wheatGeo, wheatMat, MAX_SEEDS]}
+        castShadow
+        receiveShadow
+        visible={false}
+      />
+      {/* Dust impact puffs */}
       <instancedMesh ref={dustMeshRef} args={[dustGeo, dustMat, MAX_DUST]} />
     </>
   );

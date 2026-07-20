@@ -9,6 +9,7 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { Text } from '@react-three/drei';
 import Constants from '../simulation/constants.js';
+import { useRobotState } from '../simulation/useRobotState.jsx';
 
 // ─── Procedural soil base texture ────────────────────────────────────────────
 function buildSoilTexture() {
@@ -241,6 +242,7 @@ const HILLS = [
 ];
 
 export default function Field() {
+  const { rowSpacing } = useRobotState();
   const soilMap = useMemo(buildSoilTexture, []);
   const soilNormalMap = useMemo(buildSoilNormalMap, []);
   const soilRoughMap = useMemo(buildSoilRoughnessMap, []);
@@ -250,7 +252,12 @@ export default function Field() {
     return [[-b, -b], [b, -b], [-b, b], [b, b]];
   }, []);
 
-  const furrowZ = [-10.5, -8.5, -6.5, -4.5, -2.5, -0.5, 1.5, 3.5, 5.5, 7.5, 9.5];
+  const furrowZ = useMemo(() => {
+    const visualRowSpacing = rowSpacing === 70 ? 3.5 : 2.2;
+    const gap = visualRowSpacing;
+    const numRows = Math.floor(21 / gap) + 1;
+    return Array.from({length: numRows}, (_, i) => -10.5 + i * gap);
+  }, [rowSpacing]);
 
   return (
     <group>
