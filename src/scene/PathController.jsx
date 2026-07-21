@@ -403,8 +403,22 @@ export default function PathController({ speedStep, connectionState }) {
 
         if (deployProgress.current > 0.8 && seedsRemaining > 0 && isDrivingStraight && isInsidePlantingZoneForSeed) {
           if (distance > spacingM * 2.0) {
-            // Gap is too large (crossed headland without planting) — reset position silently
-            lastSeedPosition.current = { x: nozzleX, y: 0, z: nozzleZ };
+            // Gap is too large (crossed headland without planting or starting new row) — drop first seed immediately at nozzle
+            const dropX = nozzleX;
+            const dropZ = nozzleZ;
+            lastSeedPosition.current = { x: dropX, y: 0, z: dropZ };
+            servoCycleTime.current = 0;
+            setSeedsRemaining(prev => prev - 1);
+            setSeeds(prev => {
+              const list = [...prev, {
+                id: Date.now() + Math.random(),
+                x: dropX,
+                z: dropZ,
+                timePlanted: state.clock.getElapsedTime()
+              }];
+              if (list.length > 3000) list.shift();
+              return list;
+            });
           } else {
             // Plant exactly spacingM along the row centerline
             const dropX = lastSeedPosition.current.x + spacingM * Math.cos(heading);
