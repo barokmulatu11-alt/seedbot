@@ -70,7 +70,7 @@ export default function PathController({ speedStep, connectionState }) {
   // Visual guidance lines
   const pathLineGeometry = useMemo(() => {
     const points = [];
-    const visualRowSpacing = rowSpacing === 70 ? 3.5 : 2.2;
+    const visualRowSpacing = rowSpacing === 70 ? 4.2 : 2.8;
     const gap = visualRowSpacing;
     const numRows = Math.floor(21 / gap) + 1;
     const rowsZ = Array.from({length: numRows}, (_, i) => -10.5 + i * gap);
@@ -109,7 +109,7 @@ export default function PathController({ speedStep, connectionState }) {
       setIsAutopilot(autopilotShouldActive);
       if (autopilotShouldActive) {
         // Snap targetRowZ to the closest row to prevent visual teleport jumps when resuming
-        const visualRowSpacing = rowSpacing === 70 ? 3.5 : 2.2;
+        const visualRowSpacing = rowSpacing === 70 ? 4.2 : 2.8;
         const gap = visualRowSpacing;
         const numRows = Math.floor(21 / gap) + 1;
         const rowsZ = Array.from({length: numRows}, (_, i) => -10.5 + i * gap);
@@ -143,7 +143,7 @@ export default function PathController({ speedStep, connectionState }) {
         // ─────────────────────────────────────────────────────
         const BOUNDS = 14.0;
         const HEADLAND_BOUNDARY = 11.0;
-        const visualRowSpacing = rowSpacing === 70 ? 3.5 : 2.2;
+        const visualRowSpacing = rowSpacing === 70 ? 4.2 : 2.8;
         const ROW_GAP = visualRowSpacing;
 
         // Turn completion countdown logic
@@ -166,7 +166,7 @@ export default function PathController({ speedStep, connectionState }) {
               console.log('[INFO] Trajectory check: PASS. Executing smooth pivot.');
               setCurrentHeadlandStatus('Turning within headland');
               setTurningEvents(prev => prev + 1);
-              setTurnCompletionTime(6.8);
+              setTurnCompletionTime(2.8);
             }
           }
         } else {
@@ -203,7 +203,7 @@ export default function PathController({ speedStep, connectionState }) {
                const nextZ = targetRowZ.current + ROW_GAP * shiftDirection.current;
                let nextIndex = currentIndex + shiftDirection.current;
                if (nextZ > 10.0 || nextZ < -11.0) {
-                 nextIndex = currentIndex - shiftDirection.current;
+                 nextIndex = currentIndex;
                }
                setActiveRow(currentIndex + 1);
                setNextTargetRow(nextIndex + 1);
@@ -239,13 +239,16 @@ export default function PathController({ speedStep, connectionState }) {
 
               // Advance to the next row Z
               let nextZ = targetRowZ.current + ROW_GAP * shiftDirection.current;
-              if (nextZ > 10.0) {
-                shiftDirection.current = -1;
-                nextZ = targetRowZ.current + ROW_GAP * shiftDirection.current;
-              }
-              if (nextZ < -11.0) {
-                shiftDirection.current = 1;
-                nextZ = targetRowZ.current + ROW_GAP * shiftDirection.current;
+              if (nextZ > 10.0 || nextZ < -11.0) {
+                // Reached the end of the field
+                isStopped.current = true;
+                setIsAutopilot(false);
+                setIsSowing(false);
+                manualDirection.current = 'S';
+                setCurrentHeadlandStatus('Field Complete');
+                targetLinear = 0;
+                targetAngular = 0;
+                break;
               }
               targetRowZ.current = nextZ;
               // Don't zero targetLinear here — let state 1 handle it
@@ -385,11 +388,14 @@ export default function PathController({ speedStep, connectionState }) {
 
     // ── Seed drop ────────────────────────────────────────────────────────
     const spacingM = seedSpacing / 100;
-    const isInsidePlantingZoneForSeed = px >= -11.0 && px <= 11.0;
+    const rearOffset = 0.95; // Seeder is ~0.95m behind the center of the robot
+    const nozzleX = px - rearOffset * Math.cos(heading);
+    const nozzleZ = pz - rearOffset * Math.sin(heading);
+    const isInsidePlantingZoneForSeed = nozzleX >= -11.0 && nozzleX <= 11.0;
     
     if (!isStopped.current && Math.abs(currentLinearVelocity.current) > 0.001) {
-      const dx = px - lastSeedPosition.current.x;
-      const dz = pz - lastSeedPosition.current.z;
+      const dx = nozzleX - lastSeedPosition.current.x;
+      const dz = nozzleZ - lastSeedPosition.current.z;
       const distance = Math.sqrt(dx * dx + dz * dz);
       
       if (distance >= spacingM) {
@@ -398,7 +404,7 @@ export default function PathController({ speedStep, connectionState }) {
         if (deployProgress.current > 0.8 && seedsRemaining > 0 && isDrivingStraight && isInsidePlantingZoneForSeed) {
           if (distance > spacingM * 2.0) {
             // Gap is too large (crossed headland without planting) — reset position silently
-            lastSeedPosition.current = { x: px, y: 0, z: pz };
+            lastSeedPosition.current = { x: nozzleX, y: 0, z: nozzleZ };
           } else {
             // Plant exactly spacingM along the row centerline
             const dropX = lastSeedPosition.current.x + spacingM * Math.cos(heading);
@@ -414,7 +420,7 @@ export default function PathController({ speedStep, connectionState }) {
                 z: dropZ,
                 timePlanted: state.clock.getElapsedTime()
               }];
-              if (list.length > 250) list.shift();
+              if (list.length > 3000) list.shift();
               return list;
             });
           }

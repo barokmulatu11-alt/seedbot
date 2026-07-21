@@ -11,7 +11,7 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { useRobotState } from '../simulation/useRobotState.jsx';
 
-const MAX_SEEDS = 250;
+const MAX_SEEDS = 3000;
 const MAX_DUST  = 40;
 
 export default function SeedMarkers() {

@@ -253,7 +253,7 @@ export default function Field() {
   }, []);
 
   const furrowZ = useMemo(() => {
-    const visualRowSpacing = rowSpacing === 70 ? 3.5 : 2.2;
+    const visualRowSpacing = rowSpacing === 70 ? 4.2 : 2.8;
     const gap = visualRowSpacing;
     const numRows = Math.floor(21 / gap) + 1;
     return Array.from({length: numRows}, (_, i) => -10.5 + i * gap);

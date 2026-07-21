@@ -198,7 +198,7 @@ export function RobotStateProvider({ children }) {
     botPosition.current.z = Math.max(-limit, Math.min(limit, botPosition.current.z));
 
     // Snap to closest tilled row Z coordinate using visual scaling
-    const visualRowSpacing = rowSpacing === 70 ? 3.5 : 2.2;
+    const visualRowSpacing = rowSpacing === 70 ? 4.2 : 2.8;
     const gap = visualRowSpacing;
     const numRows = Math.floor(21 / gap) + 1;
     const rowsZ = Array.from({length: numRows}, (_, i) => -10.5 + i * gap);
