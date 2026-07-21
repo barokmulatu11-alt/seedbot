@@ -401,29 +401,28 @@ export default function PathController({ speedStep, connectionState }) {
       if (distance >= spacingM) {
         const isDrivingStraight = !autopilotShouldActive || autoState.current === 0;
 
+        if (distance > spacingM * 2.0) {
+          // Row start / headland gap — prime lastSeedPosition spacingM BEHIND nozzle so
+          // next frame (or this frame if deploy ready) triggers a plant immediately.
+          // Prime regardless of deployProgress so there's zero delay at row start.
+          lastSeedPosition.current = {
+            x: nozzleX - spacingM * Math.cos(heading),
+            y: 0,
+            z: nozzleZ + spacingM * Math.sin(heading)
+          };
+        }
+
         if (deployProgress.current > 0.8 && seedsRemaining > 0 && isDrivingStraight && isInsidePlantingZoneForSeed) {
-          if (distance > spacingM * 2.0) {
-            // Gap is too large (crossed headland without planting or starting new row) — drop first seed immediately at nozzle
-            const dropX = nozzleX;
-            const dropZ = nozzleZ;
-            lastSeedPosition.current = { x: dropX, y: 0, z: dropZ };
-            servoCycleTime.current = 0;
-            setSeedsRemaining(prev => prev - 1);
-            setSeeds(prev => {
-              const list = [...prev, {
-                id: Date.now() + Math.random(),
-                x: dropX,
-                z: dropZ,
-                timePlanted: state.clock.getElapsedTime()
-              }];
-              if (list.length > 3000) list.shift();
-              return list;
-            });
-          } else {
+          // Recompute distance from (possibly updated) lastSeedPosition
+          const dx2 = nozzleX - lastSeedPosition.current.x;
+          const dz2 = nozzleZ - lastSeedPosition.current.z;
+          const dist2 = Math.sqrt(dx2 * dx2 + dz2 * dz2);
+
+          if (dist2 >= spacingM) {
             // Plant exactly spacingM along the row centerline
             const dropX = lastSeedPosition.current.x + spacingM * Math.cos(heading);
             const dropZ = lastSeedPosition.current.z - spacingM * Math.sin(heading);
-            
+
             lastSeedPosition.current = { x: dropX, y: 0, z: dropZ };
             servoCycleTime.current = 0;
             setSeedsRemaining(prev => prev - 1);
@@ -439,9 +438,6 @@ export default function PathController({ speedStep, connectionState }) {
             });
           }
         }
-        // If can't plant (deploy not ready / wrong state / outside zone):
-        // DO NOT sync lastSeedPosition — preserve the pre-primed offset so
-        // planting triggers at the correct row-start position once ready.
       }
     }
     // If velocity is near zero: also preserve lastSeedPosition unchanged.
