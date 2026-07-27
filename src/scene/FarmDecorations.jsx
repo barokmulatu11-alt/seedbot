@@ -252,39 +252,6 @@ function Sheep({ position, rotation = 0 }) {
 }
 
 
-// ─── Custom Scarecrow Model ───────────────────────────────────────────────────
-function Scarecrow({ position, rotation = 0 }) {
-  const { scene } = useGLTF('/tung_tung_tung_sahur.glb');
-  const groupRef = useRef();
-
-  const clone = useMemo(() => {
-    const cloned = scene.clone();
-    cloned.traverse((child) => {
-      if (child.isMesh) {
-        child.castShadow = true;
-        child.receiveShadow = true;
-      }
-    });
-    return cloned;
-  }, [scene]);
-
-  useFrame((state) => {
-    if (!groupRef.current) return;
-    const t = state.clock.getElapsedTime();
-    // Subtle swaying in the wind
-    groupRef.current.rotation.z = Math.sin(t * 0.8) * 0.02;
-    groupRef.current.rotation.x = Math.sin(t * 0.5) * 0.01;
-  });
-
-  return (
-    <group position={position} rotation={[0, rotation, 0]} ref={groupRef}>
-      {/* If the model is too big/small, you can change the scale value here */}
-      <primitive object={clone} scale={0.15} />
-    </group>
-  );
-}
-useGLTF.preload('/tung_tung_tung_sahur.glb');
-
 // ─── Corner Light Pole ────────────────────────────────────────────────────────
 function LightPole({ position, rotation = 0 }) {
   const { isNight } = useRobotState();
@@ -373,7 +340,7 @@ function HugeSign({ position, rotation }) {
         outlineWidth={0.02}
         outlineColor="#000000"
       >
-        67 farm
+        farm
       </Text>
     </group>
   );
@@ -434,8 +401,7 @@ export default function FarmDecorations() {
       <Sheep position={[-23, 0, -2]} rotation={Math.PI / 1.2} />
       <Sheep position={[-26, 0, -5]} rotation={-Math.PI / 8}  />
 
-      {/* Humor Scarecrow (Custom Model) */}
-      <Scarecrow position={[-16, 0, -14]} rotation={Math.PI / 3} />
+
     </group>
   );
 }

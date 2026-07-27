@@ -388,7 +388,7 @@ export default function PathController({ speedStep, connectionState }) {
 
     // ── Seed drop ────────────────────────────────────────────────────────
     const spacingM = seedSpacing / 100;
-    const rearOffset = 0.95; // Seeder is ~0.95m behind the center of the robot
+    const rearOffset = 0.0; // Seeder is dropped from the bottom (center) of the robot
     const nozzleX = px - rearOffset * Math.cos(heading);
     const nozzleZ = pz - rearOffset * Math.sin(heading);
     const isInsidePlantingZoneForSeed = nozzleX >= -11.0 && nozzleX <= 11.0;

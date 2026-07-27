@@ -351,7 +351,7 @@ export default function Field() {
             outlineWidth={0.03}
             outlineColor="#ea580c"
           >
-            67 Barn
+            Barn
           </Text>
 
           {/* Golden Accent Lighting */}

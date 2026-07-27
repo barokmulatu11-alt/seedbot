@@ -7,6 +7,7 @@
 
 import React, { useRef, useMemo, useEffect } from 'react';
 import { useFrame } from '@react-three/fiber';
+import { Html } from '@react-three/drei';
 import * as THREE from 'three';
 import { useRobotState } from '../simulation/useRobotState.jsx';
 
@@ -79,6 +80,8 @@ export default function RobotModel({ speedStep, rateStep, connectionState, isSho
     selectedCrop,
     seedsRemaining
   } = useRobotState();
+
+  const [hoveredPart, setHoveredPart] = React.useState(null);
 
   const groupRef       = useRef();
   const servoHornRef   = useRef();
@@ -859,26 +862,69 @@ export default function RobotModel({ speedStep, rateStep, connectionState, isSho
   };
 
   // ── Interactive Component Wrapper ─────────────────────────────────────────
-  const interactiveWrapper = (id, pos, children) => (
-    <group>
-      {renderGuide(pos)}
-      <group 
-        position={pos} 
-        onClick={(e) => { 
-          e.stopPropagation(); 
-          if (isShowcase && onPartSelect) onPartSelect(id); 
-        }}
-        onPointerOver={(e) => {
-          if (isShowcase) document.body.style.cursor = 'pointer';
-        }}
-        onPointerOut={(e) => {
-          if (isShowcase) document.body.style.cursor = 'auto';
-        }}
-      >
-        {children}
+  const interactiveWrapper = (id, pos, labelPos, children) => {
+    const formatLabel = (str) => {
+      if (str === 'hc05') return 'HC-05 Bluetooth';
+      if (str === 'l298n') return 'L298N Motor Driver';
+      if (str === 'oled_display') return 'OLED Display';
+      return str.split('_').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+    };
+
+    const isHovered = hoveredPart === id;
+    const isVisible = isShowcase && (explodeProgress > 0.1 || isHovered);
+    const opacity = isHovered ? 1 : Math.min(1, (explodeProgress - 0.1) * 2);
+
+    return (
+      <group>
+        {renderGuide(pos)}
+        <group 
+          position={pos} 
+          onClick={(e) => { 
+            e.stopPropagation(); 
+            if (isShowcase && onPartSelect) onPartSelect(id); 
+          }}
+          onPointerOver={(e) => {
+            e.stopPropagation();
+            if (isShowcase) {
+              document.body.style.cursor = 'pointer';
+              setHoveredPart(id);
+            }
+          }}
+          onPointerOut={(e) => {
+            if (isShowcase) {
+              document.body.style.cursor = 'auto';
+              if (hoveredPart === id) setHoveredPart(null);
+            }
+          }}
+        >
+          {children}
+          {isVisible && (
+            <Html center distanceFactor={3.5} position={labelPos}>
+              <div style={{
+                background: 'rgba(15, 23, 42, 0.85)',
+                backdropFilter: 'blur(8px)',
+                padding: '4px 8px',
+                borderRadius: '6px',
+                color: '#f8fafc',
+                fontSize: '11px',
+                fontFamily: 'Inter, system-ui, sans-serif',
+                fontWeight: '600',
+                pointerEvents: 'none',
+                border: '1px solid rgba(255,255,255,0.15)',
+                whiteSpace: 'nowrap',
+                opacity: opacity,
+                transform: `scale(${isHovered ? 1 : Math.min(1, 0.8 + (explodeProgress - 0.1))})`,
+                transition: 'opacity 0.1s ease, transform 0.1s ease',
+                zIndex: isHovered ? 10 : 1
+              }}>
+                {formatLabel(id)}
+              </div>
+            </Html>
+          )}
+        </group>
       </group>
-    </group>
-  );
+    );
+  };
 
   // ── Explosion Vectors ─────────────────────────────────────────────────────
   const exUpperShell = [0, explodeProgress * 0.8, 0];
@@ -902,7 +948,7 @@ export default function RobotModel({ speedStep, rateStep, connectionState, isSho
   return (
     <group ref={groupRef}>
       {/* ── Internal Electronics ──────────────────────────────────────── */}
-      {interactiveWrapper('arduino_uno', exArduino, (
+      {interactiveWrapper('arduino_uno', exArduino, [0.1, 0.42, 0], (
         <group position={[0.1, 0.42, 0]}>
           <mesh material={M.pcbBlue}><boxGeometry args={[0.15, 0.01, 0.1]} /></mesh>
           <mesh position={[0.02, 0.01, 0]} material={M.darkPlastic}><boxGeometry args={[0.06, 0.01, 0.02]} /></mesh>
@@ -910,14 +956,14 @@ export default function RobotModel({ speedStep, rateStep, connectionState, isSho
         </group>
       ))}
 
-      {interactiveWrapper('hc05', exHC05, (
+      {interactiveWrapper('hc05', exHC05, [0.1, 0.44, -0.02], (
         <group position={[0.1, 0.44, -0.02]}>
           <mesh material={M.pcbGreen}><boxGeometry args={[0.06, 0.005, 0.04]} /></mesh>
           <mesh position={[-0.01, 0.005, 0]} material={M.darkPlastic}><boxGeometry args={[0.02, 0.005, 0.02]} /></mesh>
         </group>
       ))}
 
-      {interactiveWrapper('l298n', exL298N, (
+      {interactiveWrapper('l298n', exL298N, [0.3, 0.42, 0], (
         <group position={[0.3, 0.42, 0]}>
           <mesh material={M.pcbRed}><boxGeometry args={[0.08, 0.01, 0.08]} /></mesh>
           <mesh position={[0.0, 0.02, -0.02]} material={M.metal}><boxGeometry args={[0.04, 0.04, 0.01]} /></mesh>
@@ -925,14 +971,14 @@ export default function RobotModel({ speedStep, rateStep, connectionState, isSho
         </group>
       ))}
 
-      {interactiveWrapper('battery_pack', exBattery, (
+      {interactiveWrapper('battery_pack', exBattery, [-0.1, 0.43, 0], (
         <group position={[-0.1, 0.43, 0]}>
           <mesh material={M.batteryWrap}><boxGeometry args={[0.16, 0.06, 0.08]} /></mesh>
           <mesh position={[-0.08, 0, 0]} material={M.darkPlastic}><boxGeometry args={[0.01, 0.04, 0.06]} /></mesh>
         </group>
       ))}
 
-      {interactiveWrapper('wiring', exArduino, (
+      {interactiveWrapper('wiring', exArduino, [0.15, 0.425, 0], (
         <group>
           <mesh position={[0.2, 0.425, 0]} material={M.wireYellow}><cylinderGeometry args={[0.002, 0.002, 0.2]} rotation={[0, 0, Math.PI/2]} /></mesh>
           <mesh position={[0.1, 0.425, 0.02]} material={M.wireRed}><cylinderGeometry args={[0.003, 0.003, 0.4]} rotation={[0, 0, Math.PI/2]} /></mesh>
@@ -941,7 +987,7 @@ export default function RobotModel({ speedStep, rateStep, connectionState, isSho
       ))}
 
       {/* ── Motors & Servo ─────────────────────────────────────────────── */}
-      {interactiveWrapper('servo_sg90', exServo, (
+      {interactiveWrapper('servo_sg90', exServo, [-0.24, 0.52, 0.1], (
         <group position={[-0.24, 0.52, 0.1]}>
           <mesh material={M.darkPlastic}><boxGeometry args={[0.12, 0.08, 0.1]} /></mesh>
           <group ref={servoHornRef} position={[0, 0.02, 0]}>
@@ -950,14 +996,14 @@ export default function RobotModel({ speedStep, rateStep, connectionState, isSho
         </group>
       ))}
 
-      {interactiveWrapper('motor_l', exMotorL, (
+      {interactiveWrapper('motor_l', exMotorL, [0, 0.35, 0.2], (
         <group position={[0, 0.35, 0.2]}>
           <mesh material={M.motorYellow}><boxGeometry args={[0.1, 0.06, 0.06]} /></mesh>
           <mesh position={[0, 0, 0.04]} material={M.metal}><cylinderGeometry args={[0.01, 0.01, 0.08]} rotation={[Math.PI/2, 0, 0]} /></mesh>
         </group>
       ))}
 
-      {interactiveWrapper('motor_r', exMotorR, (
+      {interactiveWrapper('motor_r', exMotorR, [0, 0.35, -0.2], (
         <group position={[0, 0.35, -0.2]}>
           <mesh material={M.motorYellow}><boxGeometry args={[0.1, 0.06, 0.06]} /></mesh>
           <mesh position={[0, 0, -0.04]} material={M.metal}><cylinderGeometry args={[0.01, 0.01, 0.08]} rotation={[Math.PI/2, 0, 0]} /></mesh>
@@ -965,7 +1011,7 @@ export default function RobotModel({ speedStep, rateStep, connectionState, isSho
       ))}
 
       {/* ── Chassis ────────────────────────────────────────────────────── */}
-      {interactiveWrapper('chassis_lower', exLowerChassis, (
+      {interactiveWrapper('chassis_lower', exLowerChassis, [0.02, 0.35, 0], (
         <group>
           <mesh castShadow receiveShadow position={[0.02, 0.35, 0]} material={M.chassis}>
             <boxGeometry args={[1.1, 0.10, 0.82]} />
@@ -976,7 +1022,7 @@ export default function RobotModel({ speedStep, rateStep, connectionState, isSho
         </group>
       ))}
 
-      {interactiveWrapper('chassis_upper', exUpperShell, (
+      {interactiveWrapper('chassis_upper', exUpperShell, [0.02, 0.49, 0], (
         <group>
           <mesh castShadow receiveShadow position={[0.02, 0.49, 0]} material={M.chassis}>
             <boxGeometry args={[1.1, 0.18, 0.82]} />
@@ -990,14 +1036,14 @@ export default function RobotModel({ speedStep, rateStep, connectionState, isSho
         </group>
       ))}
 
-      {interactiveWrapper('front_bumper', exBumperF, (
+      {interactiveWrapper('front_bumper', exBumperF, [0.66, 0.36, 0], (
         <mesh castShadow position={[0.66, 0.36, 0]} rotation={[0,0,-Math.PI/12]} material={M.darkPlastic}>
           <boxGeometry args={[0.06, 0.16, 0.72]} />
         </mesh>
       ))}
 
       {/* ── Mechanisms ─────────────────────────────────────────────────── */}
-      {interactiveWrapper('front_opener', exFrontMech, (
+      {interactiveWrapper('front_opener', exFrontMech, [0.50, 0.25, 0], (
         <group position={[0.50, 0.25, 0]}>
           <mesh castShadow position={[0, 0.05, 0]} material={M.chassis}><boxGeometry args={[0.12, 0.06, 0.08]} /></mesh>
           <mesh castShadow position={[0.02, 0, 0.04]} material={M.metal}><boxGeometry args={[0.06, 0.08, 0.015]} /></mesh>
@@ -1011,7 +1057,7 @@ export default function RobotModel({ speedStep, rateStep, connectionState, isSho
         </group>
       ))}
 
-      {interactiveWrapper('rear_closer', exRearMech, (
+      {interactiveWrapper('rear_closer', exRearMech, [-0.45, 0.25, 0], (
         <group position={[-0.45, 0.25, 0]}>
           <mesh castShadow position={[0, 0.05, 0]} material={M.chassis}><boxGeometry args={[0.1, 0.08, 0.16]} /></mesh>
           <mesh castShadow position={[-0.02, -0.01, 0]} rotation={[Math.PI/2, 0, 0]} material={M.brushedSteel}><cylinderGeometry args={[0.012, 0.012, 0.36, 16]} /></mesh>
@@ -1024,13 +1070,13 @@ export default function RobotModel({ speedStep, rateStep, connectionState, isSho
       ))}
 
       {/* ── Wheels ─────────────────────────────────────────────────────── */}
-      {interactiveWrapper('wheels_left', exWheelL, (
+      {interactiveWrapper('wheels_left', exWheelL, [0, 0.315, 0.58], (
         <group>
           {renderWheel(wheelRefs[0], -0.42, 0.58)}
           {renderWheel(wheelRefs[1],  0.42, 0.58)}
         </group>
       ))}
-      {interactiveWrapper('wheels_right', exWheelR, (
+      {interactiveWrapper('wheels_right', exWheelR, [0, 0.315, -0.58], (
         <group>
           {renderWheel(wheelRefs[2], -0.42,-0.58)}
           {renderWheel(wheelRefs[3],  0.42,-0.58)}
@@ -1038,7 +1084,7 @@ export default function RobotModel({ speedStep, rateStep, connectionState, isSho
       ))}
 
       {/* ── Seed hopper & Guide Tube ─────────────────────────────────────── */}
-      {interactiveWrapper('seed_hopper', exHopper, (
+      {interactiveWrapper('seed_hopper', exHopper, [-0.24, 0.80, 0], (
         <group>
           {/* Main Hopper Cone */}
           <mesh castShadow position={[-0.24, 0.80, 0]} material={M.hopper}>
@@ -1086,7 +1132,7 @@ export default function RobotModel({ speedStep, rateStep, connectionState, isSho
       ))}
 
       {/* ── OLED Screen ────────────────────────────────────────────────── */}
-      {interactiveWrapper('oled_display', exOLED, (
+      {interactiveWrapper('oled_display', exOLED, [-0.58, 0.68, 0], (
         <group>
           <mesh position={[-0.58, 0.68, 0]} material={M.darkPlastic}>
             <boxGeometry args={[0.1, 0.04, 0.2]} />
@@ -1103,7 +1149,7 @@ export default function RobotModel({ speedStep, rateStep, connectionState, isSho
       ))}
 
       {/* ── Antenna ────────────────────────────────────────────────────── */}
-      {interactiveWrapper('bluetooth_antenna', exAntenna, (
+      {interactiveWrapper('bluetooth_antenna', exAntenna, [0.32, 0.72, 0.32], (
         <group position={[0.32, 0.72, 0.32]} ref={antennaRodRef}>
           <mesh material={M.metal}><cylinderGeometry args={[0.010, 0.013, 0.30, 8]} /></mesh>
           <mesh ref={antennaTipRef} position={[0, 0.18, 0]} material={M.antennaTip}><sphereGeometry args={[0.042, 14, 14]} /></mesh>

@@ -283,15 +283,17 @@ export default function RobotShowcase() {
     <div style={{ width: '100%', height: '100%', position: 'relative', background: bgMode === 'Dark' ? '#0f172a' : (bgMode === 'White' ? '#f8fafc' : 'transparent') }}>
       
       <Canvas shadows camera={{ position: [-2.5, 1.5, 2.5], fov: 45 }}>
-        <ShowcaseScene 
-          isExploded={isExploded} 
-          isDeployed={isDeployed} 
-          lightMode={lightMode} 
-          bgMode={bgMode} 
-          onPartSelect={(id) => {
-            if (isExploded) setSelectedPart(id);
-          }}
-        />
+        <React.Suspense fallback={null}>
+          <ShowcaseScene 
+            isExploded={isExploded} 
+            isDeployed={isDeployed} 
+            lightMode={lightMode} 
+            bgMode={bgMode} 
+            onPartSelect={(id) => {
+              if (isExploded) setSelectedPart(id);
+            }}
+          />
+        </React.Suspense>
       </Canvas>
 
       {/* Premium UI Overlay */}

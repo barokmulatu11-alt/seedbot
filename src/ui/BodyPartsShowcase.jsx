@@ -261,84 +261,105 @@ function BoMotorModel() {
 // ─── Wheel ────────────────────────────────────────────────────────────────────
 function WheelModel() {
   const ref = useRef();
-  const accentMat    = useMemo(() => mat.absOrange(), []);
-  const spokeMat     = useMemo(() => mat.whitePlastic(), []);
 
-  // Procedural mud & chevron tyre textures matching main simulation
-  const tireMaps = useMemo(() => {
-    const size = 256;
-    const canvas = document.createElement('canvas');
-    canvas.width = size; canvas.height = size;
-    const ctx = canvas.getContext('2d');
-    ctx.fillStyle = '#1c1916';
-    ctx.fillRect(0, 0, size, size);
-    
-    ctx.fillStyle = '#2d241d';
-    for (let y = 0; y < size; y += 32) {
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(100, y + 12);
-      ctx.lineTo(100, y + 24);
-      ctx.lineTo(0, y + 12);
-      ctx.fill();
-      ctx.beginPath();
-      ctx.moveTo(256, y + 16);
-      ctx.lineTo(156, y + 28);
-      ctx.lineTo(156, y + 40);
-      ctx.lineTo(256, y + 28);
-      ctx.fill();
+  // ── Lathe-profile tire geometry — mirrors the 3D sim exactly ──────────────
+  const tireMeshGeo = useMemo(() => {
+    const points = [];
+    const addPt = (r, y) => points.push(new THREE.Vector2(r, y));
+
+    addPt(0.152, -0.140);
+    addPt(0.155, -0.135);
+    addPt(0.158, -0.115);
+    addPt(0.178, -0.086);
+    addPt(0.218, -0.038);
+    addPt(0.255,  0.000);
+    addPt(0.284,  0.044);
+    addPt(0.306,  0.080);
+    addPt(0.317,  0.110);
+    addPt(0.320,  0.128);
+    addPt(0.320,  0.138);
+
+    const mirrored = [];
+    for (let i = points.length - 1; i >= 0; i--) {
+      mirrored.push(new THREE.Vector2(points[i].x, -points[i].y));
     }
-    
-    ctx.fillStyle = '#7a5e43';
-    ctx.globalAlpha = 0.45;
-    for (let i = 0; i < 40; i++) {
-      ctx.beginPath();
-      ctx.arc(Math.random() * size, Math.random() * size, 2 + Math.random() * 8, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.globalAlpha = 1.0;
-    
-    const texture = new THREE.CanvasTexture(canvas);
-    texture.wrapS = THREE.RepeatWrapping;
-    texture.wrapT = THREE.RepeatWrapping;
-    texture.repeat.set(1, 6);
-    
-    const bumpCanvas = document.createElement('canvas');
-    bumpCanvas.width = size; bumpCanvas.height = size;
-    const bctx = bumpCanvas.getContext('2d');
-    bctx.fillStyle = '#000000';
-    bctx.fillRect(0, 0, size, size);
-    bctx.fillStyle = '#ffffff';
-    for (let y = 0; y < size; y += 32) {
-      bctx.beginPath();
-      bctx.moveTo(0, y);
-      bctx.lineTo(100, y + 12);
-      bctx.lineTo(100, y + 24);
-      bctx.lineTo(0, y + 12);
-      bctx.fill();
-      bctx.beginPath();
-      bctx.moveTo(256, y + 16);
-      bctx.lineTo(156, y + 28);
-      bctx.lineTo(156, y + 40);
-      bctx.lineTo(256, y + 28);
-      bctx.fill();
-    }
-    
-    const bumpTexture = new THREE.CanvasTexture(bumpCanvas);
-    bumpTexture.wrapS = THREE.RepeatWrapping;
-    bumpTexture.wrapT = THREE.RepeatWrapping;
-    bumpTexture.repeat.set(1, 6);
-    
-    return { map: texture, bumpMap: bumpTexture };
+    return new THREE.LatheGeometry([...points, ...mirrored], 48);
   }, []);
 
-  const tireMat = useMemo(() => new THREE.MeshStandardMaterial({
-    map: tireMaps.map,
-    bumpMap: tireMaps.bumpMap,
-    bumpScale: 0.045,
-    roughness: 0.95,
-    metalness: 0.0,
-  }), [tireMaps]);
+  // ── Rubber grain roughness texture ────────────────────────────────────────
+  const tireRoughTex = useMemo(() => {
+    const size = 128;
+    const c = document.createElement('canvas');
+    c.width = size; c.height = size;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#888';
+    ctx.fillRect(0, 0, size, size);
+    for (let i = 0; i < 3000; i++) {
+      const gv = 120 + Math.floor(Math.random() * 40);
+      ctx.fillStyle = `rgb(${gv},${gv},${gv})`;
+      ctx.fillRect(Math.random() * size, Math.random() * size, 0.5 + Math.random() * 1.5, 0.5 + Math.random() * 1.5);
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(4, 2);
+    return tex;
+  }, []);
+
+  // ── Dry soil/dust color variation texture ─────────────────────────────────
+  const tireDustTex = useMemo(() => {
+    const size = 128;
+    const c = document.createElement('canvas');
+    c.width = size; c.height = size;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#0e0d0c';
+    ctx.fillRect(0, 0, size, size);
+    for (let i = 0; i < 60; i++) {
+      const alpha = 0.15 + Math.random() * 0.25;
+      ctx.beginPath();
+      ctx.arc(Math.random() * size, Math.random() * size, 1 + Math.random() * 4, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(120,90,55,${alpha.toFixed(2)})`;
+      ctx.fill();
+    }
+    ctx.strokeStyle = 'rgba(60,50,40,0.3)';
+    ctx.lineWidth = 0.5;
+    for (let i = 0; i < 20; i++) {
+      const sx = Math.random() * size; const sy = Math.random() * size;
+      ctx.beginPath(); ctx.moveTo(sx, sy);
+      ctx.lineTo(sx + (Math.random() - 0.5) * 30, sy + (Math.random() - 0.5) * 5);
+      ctx.stroke();
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(3, 3);
+    return tex;
+  }, []);
+
+  // ── Deep black rubber material ────────────────────────────────────────────
+  const tireMat = useMemo(() => {
+    const m = new THREE.MeshPhysicalMaterial({
+      color: '#111210',
+      roughness: 0.96,
+      metalness: 0.00,
+      clearcoat: 0.0,
+    });
+    m.roughnessMap = tireRoughTex;
+    m.map = tireDustTex;
+    return m;
+  }, [tireRoughTex, tireDustTex]);
+
+  // ── Dark anodized rim material — same as 3D sim ───────────────────────────
+  const rimMat = useMemo(() => new THREE.MeshStandardMaterial({
+    color: '#1e2530',
+    roughness: 0.30,
+    metalness: 0.88,
+  }), []);
+
+  // ── Steel bolt material ───────────────────────────────────────────────────
+  const boltMat = useMemo(() => new THREE.MeshStandardMaterial({
+    color: '#6a6a60',
+    roughness: 0.20,
+    metalness: 0.95,
+  }), []);
 
   useFrame((state, delta) => {
     if (!ref.current) return;
@@ -347,50 +368,68 @@ function WheelModel() {
     ref.current.position.y = Math.sin(state.clock.getElapsedTime() * 0.9) * 0.04;
   });
 
-  const chevrons = Array.from({ length: 12 }, (_, i) => i);
+  const NUM_BOLTS = 5;
+  const bolts = Array.from({ length: NUM_BOLTS }, (_, i) => i);
+  // Show bolts on the front face (+Z after X-rotation = local +Z = viewer side)
+  const boltFaceZ = 0.148;
 
   return (
     <group ref={ref} scale={[2.6, 2.6, 2.6]}>
-      {/* Solid rubber tyre body */}
-      <mesh castShadow material={tireMat} rotation={[Math.PI / 2, 0, 0]}>
-        <cylinderGeometry args={[0.32, 0.32, 0.28, 24]} />
-      </mesh>
-      
-      {/* Orange rim */}
-      <mesh castShadow rotation={[Math.PI / 2, 0, 0]} material={accentMat}>
-        <cylinderGeometry args={[0.18, 0.18, 0.29, 16]} />
-      </mesh>
-      
-      {/* White hub cap */}
-      <mesh rotation={[Math.PI / 2, 0, 0]} material={spokeMat}>
-        <cylinderGeometry args={[0.07, 0.07, 0.3, 12]} />
-      </mesh>
-      
-      {/* Spoke stripe */}
-      <mesh position={[0, 0, 0.15]}>
-        <boxGeometry args={[0.56, 0.03, 0.015]} />
-        <meshStandardMaterial color="#f0ece5" roughness={0.58} />
-      </mesh>
 
-      {/* 12 solid, chunky chevron treads */}
-      {chevrons.map((i) => {
-        const angle = (i * Math.PI * 2) / 12;
-        const px = 0.325 * Math.cos(angle);
-        const py = 0.325 * Math.sin(angle);
-        
+      {/* ── Tire body — lathe profile, same as 3D sim ── */}
+      <mesh castShadow receiveShadow geometry={tireMeshGeo} material={tireMat} rotation={[Math.PI / 2, 0, 0]} />
+
+      {/* ── 12 V-shaped tread lugs ── */}
+      {Array.from({ length: 12 }, (_, i) => {
+        const theta = (i / 12) * Math.PI * 2;
+        const lugR  = 0.324;
+        const px = lugR * Math.cos(theta);
+        const py = lugR * Math.sin(theta);
+        const LUG_W = 0.055;
+        const LUG_H = 0.028;
+        const WING_L = 0.108;
+        const V_ANGLE = Math.PI / 9;
         return (
-          <group key={i} position={[px, py, 0]} rotation={[0, 0, angle]}>
-            {/* Left chevron wing */}
-            <mesh position={[0, 0, -0.06]} rotation={[0, Math.PI / 6, 0]} material={tireMat} castShadow>
-              <boxGeometry args={[0.04, 0.03, 0.13]} />
+          <group key={i} position={[px, py, 0]} rotation={[0, 0, theta]}>
+            <mesh castShadow material={tireMat} position={[0, 0, -(WING_L / 2 + 0.008)]} rotation={[V_ANGLE, 0, 0]}>
+              <boxGeometry args={[LUG_W, LUG_H, WING_L]} />
             </mesh>
-            {/* Right chevron wing */}
-            <mesh position={[0, 0, 0.06]} rotation={[0, -Math.PI / 6, 0]} material={tireMat} castShadow>
-              <boxGeometry args={[0.04, 0.03, 0.13]} />
+            <mesh castShadow material={tireMat} position={[0, 0,  (WING_L / 2 + 0.008)]} rotation={[-V_ANGLE, 0, 0]}>
+              <boxGeometry args={[LUG_W, LUG_H, WING_L]} />
             </mesh>
           </group>
         );
       })}
+
+      {/* ── Rim barrel ── */}
+      <mesh castShadow rotation={[Math.PI / 2, 0, 0]} material={rimMat}>
+        <cylinderGeometry args={[0.152, 0.152, 0.27, 32]} />
+      </mesh>
+
+      {/* ── Dish face (recessed hub) ── */}
+      <mesh castShadow position={[0, 0, boltFaceZ * 0.6]} rotation={[Math.PI / 2, 0, 0]} material={rimMat}>
+        <cylinderGeometry args={[0.105, 0.105, 0.03, 24]} />
+      </mesh>
+
+      {/* ── Center hub boss ── */}
+      <mesh position={[0, 0, boltFaceZ]} rotation={[Math.PI / 2, 0, 0]} material={rimMat}>
+        <cylinderGeometry args={[0.036, 0.036, 0.014, 16]} />
+      </mesh>
+
+      {/* ── 5 hex bolt studs ── */}
+      {bolts.map((bIdx) => {
+        const bAngle = (bIdx * Math.PI * 2) / NUM_BOLTS;
+        return (
+          <mesh key={bIdx}
+            position={[0.105 * Math.cos(bAngle), 0.105 * Math.sin(bAngle), boltFaceZ]}
+            rotation={[Math.PI / 2, 0, bAngle]}
+            material={boltMat}
+          >
+            <cylinderGeometry args={[0.011, 0.011, 0.020, 6]} />
+          </mesh>
+        );
+      })}
+
     </group>
   );
 }
